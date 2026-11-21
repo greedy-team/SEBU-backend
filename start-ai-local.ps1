@@ -16,9 +16,8 @@ $env:SPRING_PROFILES_INCLUDE = ''
 $env:SPRING_CONFIG_LOCATION = 'classpath:/'
 $env:SPRING_CONFIG_ADDITIONAL_LOCATION = ''
 $env:SPRING_CONFIG_IMPORT = ''
-$env:SPRING_DATASOURCE_PASSWORD = $env:V2_DB_PASSWORD
 docker --context desktop-linux compose --env-file .env.ai-local -f compose.ai-local.yml up -d --wait mysql
 if ($LASTEXITCODE -ne 0) { throw 'Local MySQL did not become ready.' }
-# Pin profile and DB destination even if this shell has old deployment variables.
-.\gradlew.bat bootRun --no-daemon '--args=--spring.profiles.active=ai-local --spring.datasource.url=jdbc:mysql://127.0.0.1:13306/sebu_ai_local?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Seoul&characterEncoding=UTF-8 --spring.datasource.username=sebu_ai_local --spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver --spring.flyway.locations=classpath:db/migration,classpath:db/ai-local --server.address=127.0.0.1 --server.port=18080'
+# The ai-local profile supplies its own data source for the application and Flyway.
+.\gradlew.bat bootRun --no-daemon '--args=--spring.profiles.active=ai-local --spring.flyway.locations=classpath:db/migration,classpath:db/ai-local --server.address=127.0.0.1 --server.port=18080'
 if ($LASTEXITCODE -ne 0) { throw 'Backend exited with an error.' }
