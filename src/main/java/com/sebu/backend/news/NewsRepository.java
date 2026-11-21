@@ -228,7 +228,7 @@ class NewsRepository {
                 JOIN department d ON d.id = l.department_id
                 JOIN professor p ON p.id = l.professor_id
                 WHERE af.article_id = ? GROUP BY l.id, l.name, d.id, d.name, p.name
-                ORDER BY COUNT(*) DESC, l.id LIMIT 3
+                ORDER BY SUM(CASE af.position_no WHEN 1 THEN 4 WHEN 2 THEN 2 ELSE 1 END) DESC, l.id LIMIT 3
                 """).param(articleId).query((r, i) -> new LabRow(r.getLong("id"), r.getString("name"),
                 new Department(r.getLong("department_id"), r.getString("department")),
                 new Professor(r.getString("professor")))).list();
