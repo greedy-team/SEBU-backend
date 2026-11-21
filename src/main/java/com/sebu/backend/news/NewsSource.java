@@ -2,7 +2,6 @@ package com.sebu.backend.news;
 
 import com.sebu.backend.news.NewsModels.Image;
 import com.sebu.backend.news.NewsModels.Source;
-import okhttp3.Dns;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import org.jsoup.Jsoup;
@@ -14,11 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.net.Inet4Address;
-import java.net.Proxy;
 import java.net.URI;
-import java.net.UnknownHostException;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -34,21 +29,7 @@ class NewsSource {
     private static final int MAX_BODY_CHARS = 35_000;
     private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.ENGLISH);
 
-    private final OkHttpClient http = new OkHttpClient.Builder()
-            .proxy(Proxy.NO_PROXY)
-            .dns(host -> {
-                // Use only publicly routed IPv4 results and pass the same resolved addresses to the socket.
-                var addresses = Dns.SYSTEM.lookup(host).stream()
-                        .filter(address -> address instanceof Inet4Address && isPublicIpv4(address.getAddress()))
-                        .toList();
-                if (addresses.isEmpty()) throw new UnknownHostException("No permitted public address");
-                return addresses;
-            })
-            .followRedirects(false)
-            .retryOnConnectionFailure(false)
-            .connectTimeout(Duration.ofSeconds(5))
-            .callTimeout(Duration.ofSeconds(12))
-            .build();
+    private final OkHttpClient http = NewsSourceHttp.createClient();
 
     static URI validate(String input) {
         try {
@@ -67,15 +48,8 @@ class NewsSource {
         }
     }
 
-    private static boolean isPublicIpv4(byte[] bytes) {
-        int first = Byte.toUnsignedInt(bytes[0]);
-        int second = Byte.toUnsignedInt(bytes[1]);
-        return first > 0 && first < 224 && first != 10 && first != 127
-                && !(first == 100 && second >= 64 && second <= 127)
-                && !(first == 169 && second == 254) && !(first == 172 && second >= 16 && second <= 31)
-                && !(first == 192 && (second == 0 || second == 168))
-                && !(first == 198 && (second == 18 || second == 19 || second == 51))
-                && !(first == 203 && second == 0);
+    static String canonicalUrl(URI validated) {
+        return "https://360info.org" + validated.getPath().replaceFirst("/?$", "/");
     }
 
     Source fetch(URI initial) {
@@ -127,7 +101,7 @@ class NewsSource {
                 || body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 60_000) throw extraction();
         Element canonical = document.selectFirst("link[rel=canonical][href]");
         URI original = canonical == null ? target : validate(canonical.absUrl("href"));
-        String url = "https://360info.org" + original.getPath().replaceFirst("/?$", "/");
+        String url = canonicalUrl(original);
         var authors = article.select(".post-meta-authors strong").eachText().stream()
                 .filter(name -> !name.isBlank()).distinct().toList();
         String title = titleElement.text();

@@ -31,7 +31,7 @@ class NewsService {
     Imported importArticle(String input) {
         long started = System.nanoTime();
         var requested = NewsSource.validate(input);
-        String normalized = "https://360info.org" + requested.getPath().replaceFirst("/?$", "/");
+        String normalized = NewsSource.canonicalUrl(requested);
         boolean preview = NewsSource.PREVIEW_URL.equals(normalized);
         if (preview && !settings.previewEnabled()) throw NewsFailure.invalidUrl();
         var previous = repository.completedId(normalized);
