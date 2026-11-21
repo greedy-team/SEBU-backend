@@ -1,0 +1,22 @@
+name: sebu-v2-local
+services:
+  mysql:
+    image: mysql:8.0
+    ports:
+      - "127.0.0.1:13306:3306"
+    environment:
+      MYSQL_DATABASE: sebu_ai_local
+      MYSQL_USER: sebu_ai_local
+      MYSQL_PASSWORD: ${V2_DB_PASSWORD:?Set V2_DB_PASSWORD in .env.ai-local}
+      MYSQL_ROOT_PASSWORD: ${V2_DB_ROOT_PASSWORD:?Set V2_DB_ROOT_PASSWORD in .env.ai-local}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER -D sebu_ai_local -e 'SELECT 1' >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+volumes:
+  mysql-data:

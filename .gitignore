@@ -40,6 +40,7 @@ out/
 .env
 .env.*
 !.env.example
+!.env.ai-local.example
 
 ### Deployment runtime files (never commit secrets or DB backups) ###
 ops/deploy/__pycache__/
@@ -48,3 +49,6 @@ ops/deploy/backend.env
 ops/deploy/config.json
 *.sql.gz
 *.catalog.json.gz
+
+# Local AI catalogue snapshots, import files and diagnostic logs.
+.local-data/

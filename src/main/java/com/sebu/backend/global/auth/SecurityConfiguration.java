@@ -10,10 +10,12 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
@@ -80,7 +82,8 @@ public class SecurityConfiguration {
             AuthCsrfProperties csrfProperties,
             UrlBasedCorsConfigurationSource corsConfigurationSource,
             CookieCsrfTokenRepository csrfTokenRepository,
-            ApiAccessDeniedHandler accessDeniedHandler
+            ApiAccessDeniedHandler accessDeniedHandler,
+            Environment environment
     ) throws Exception {
 
         if (transportProperties.requireHttps()) {
@@ -112,7 +115,17 @@ public class SecurityConfiguration {
                                 )
                 )
 
-                .authorizeHttpRequests(authorize -> authorize
+                .authorizeHttpRequests(authorize -> {
+                    if (environment.matchesProfiles("ai-local")
+                            && environment.getProperty("app.news.enabled", Boolean.class, false)) {
+                        authorize.requestMatchers(GET, "/api/v1/news/articles", "/api/v1/news/articles/*")
+                                .access((authentication, context) -> new AuthorizationDecision(
+                                        localAddress(context.getRequest().getRemoteAddr())))
+                                .requestMatchers(POST, "/api/v1/news/articles/import")
+                                .access((authentication, context) -> new AuthorizationDecision(
+                                        localAddress(context.getRequest().getRemoteAddr())));
+                    }
+                    authorize
 
                         // 개발 환경 API 문서
                         .requestMatchers(
@@ -156,8 +169,8 @@ public class SecurityConfiguration {
                                 "/api/v1/me/profile"
                         ).authenticated()
 
-                        .anyRequest().authenticated()
-                )
+                        .anyRequest().authenticated();
+                })
 
                 .exceptionHandling(
                         exceptions ->
@@ -188,6 +201,10 @@ public class SecurityConfiguration {
                 .logout(AbstractHttpConfigurer::disable);
 
         return http.build();
+    }
+
+    private boolean localAddress(String address) {
+        return "127.0.0.1".equals(address) || "::1".equals(address) || "0:0:0:0:0:0:0:1".equals(address);
     }
 
     @Bean

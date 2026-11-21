@@ -1,0 +1,262 @@
+package com.sebu.backend.news;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sebu.backend.news.NewsModels.*;
+import com.sebu.backend.laboratory.repository.LaboratoryResearchFieldRepository;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Repository
+@Profile("ai-local")
+@ConditionalOnProperty(name = "app.news.enabled", havingValue = "true")
+class NewsRepository {
+    private static final Map<Long, String> FIELD_CATEGORIES = Map.of(101L, "ROBOTICS");
+    private static final String VISIBLE_ARTICLES = """
+            FROM news_article a
+            WHERE a.status = 'READY' AND (a.preview = FALSE OR :previewEnabled = TRUE)
+                AND (:excluded IS NULL OR a.id <> :excluded)
+                AND (:category IS NULL OR EXISTS (
+                    SELECT 1 FROM news_article_category c WHERE c.article_id = a.id AND c.category_code = :category
+                ))
+            """;
+
+    record Claim(long id, String token, boolean existing) {}
+
+    private final JdbcClient jdbc;
+    private final ObjectMapper json;
+    private final NewsSettings settings;
+    private final LaboratoryResearchFieldRepository laboratoryFields;
+
+    NewsRepository(JdbcClient jdbc, ObjectMapper json, NewsSettings settings,
+                   LaboratoryResearchFieldRepository laboratoryFields) {
+        this.jdbc = jdbc;
+        this.json = json;
+        this.settings = settings;
+        this.laboratoryFields = laboratoryFields;
+    }
+
+    Optional<Long> completedId(String url) {
+        return jdbc.sql("SELECT id FROM news_article WHERE original_url = ? AND status = 'READY'")
+                .param(url).query(Long.class).optional();
+    }
+
+    Claim claim(Source source) {
+        String token = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        try {
+            jdbc.sql("""
+                    INSERT INTO news_article (original_url, original_title, published_date, status, attempt_token, updated_at)
+                    VALUES (?, ?, ?, 'PROCESSING', ?, ?)
+                    """).params(source.originalUrl(), source.title(), source.publishedDate(), token, Timestamp.from(now)).update();
+        } catch (DuplicateKeyException duplicate) {
+            int updated = jdbc.sql("""
+                    UPDATE news_article SET status = 'PROCESSING', attempt_token = ?, updated_at = ?,
+                        failure_stage = NULL, error_code = NULL, original_title = ?, published_date = ?
+                    WHERE original_url = ?
+                        AND (status = 'FAILED' OR (status = 'PROCESSING' AND updated_at < ?))
+                    """).params(token, Timestamp.from(now), source.title(), source.publishedDate(),
+                    source.originalUrl(), Timestamp.from(now.minus(5, ChronoUnit.MINUTES))).update();
+            if (updated == 0) {
+                return completedId(source.originalUrl()).map(id -> new Claim(id, null, true))
+                        .orElseThrow(() -> new NewsFailure(org.springframework.http.HttpStatus.CONFLICT,
+                                "NEWS_IMPORT_IN_PROGRESS", "같은 기사를 처리 중입니다."));
+            }
+        }
+        long id = jdbc.sql("SELECT id FROM news_article WHERE original_url = ? AND attempt_token = ?")
+                .params(source.originalUrl(), token).query(Long.class).single();
+        return new Claim(id, token, false);
+    }
+
+    void recordExtractionFailure(String url, NewsFailure failure) {
+        try {
+            jdbc.sql("""
+                    INSERT INTO news_article (original_url, status, failure_stage, error_code, updated_at)
+                    VALUES (?, 'FAILED', 'EXTRACTION', ?, ?)
+                    """).params(url, failure.code, Timestamp.from(Instant.now())).update();
+        } catch (DuplicateKeyException duplicate) {
+            jdbc.sql("""
+                    UPDATE news_article SET failure_stage = 'EXTRACTION', error_code = ?, updated_at = ?
+                    WHERE original_url = ? AND status = 'FAILED'
+                    """).params(failure.code, Timestamp.from(Instant.now()), url).update();
+        }
+    }
+
+    void fail(Claim claim, String stage, String code) {
+        jdbc.sql("""
+                UPDATE news_article SET status = 'FAILED', attempt_token = NULL, updated_at = ?,
+                    failure_stage = ?, error_code = ?
+                WHERE id = ? AND attempt_token = ? AND status = 'PROCESSING'
+                """).params(Timestamp.from(Instant.now()), stage, code, claim.id(), claim.token()).update();
+    }
+
+    List<Candidate> candidates() {
+        // The local catalog currently contains verified IDs and names.
+        return jdbc.sql("SELECT id, name FROM research_field ORDER BY id")
+                .query((row, index) -> new Candidate(row.getLong("id"), row.getString("name"))).list();
+    }
+
+    @Transactional
+    public void complete(Claim claim, Source source, Result result, long processingMs) {
+        if (jdbc.sql("""
+                UPDATE news_article SET status = 'READY', attempt_token = NULL, updated_at = ?,
+                    source_name = ?, authors_json = ?, license_url = ?, image_json = ?, body = ?,
+                    summary_json = ?, keywords_json = ?, preview = ?, model_id = ?, claude_elapsed_ms = ?,
+                    input_tokens = ?, output_tokens = ?, processing_ms = ?
+                WHERE id = ? AND attempt_token = ? AND status = 'PROCESSING'
+                """).param(Timestamp.from(Instant.now())).param(source.sourceName()).param(write(source.authors()))
+                .param(source.licenseUrl()).param(source.image() == null ? null : write(source.image()))
+                .param(source.body()).param(write(result.analysis().summary())).param(write(result.analysis().keywords()))
+                .param(source.preview()).param(result.model()).param(result.elapsedMs()).param(result.inputTokens())
+                .param(result.outputTokens()).param(processingMs).param(claim.id()).param(claim.token()).update() != 1) {
+            throw new NewsFailure(org.springframework.http.HttpStatus.CONFLICT, "NEWS_IMPORT_IN_PROGRESS", "기사 처리권이 만료되었습니다.");
+        }
+        int position = 0;
+        for (var match : result.analysis().fieldMatches()) {
+            jdbc.sql("""
+                    INSERT INTO news_article_research_field (article_id, research_field_id, position_no, reason)
+                    VALUES (?, ?, ?, ?)
+                    """).params(claim.id(), match.id(), ++position, match.reason()).update();
+        }
+        var categories = result.analysis().fieldMatches().stream()
+                .map(match -> FIELD_CATEGORIES.get(match.id())).filter(Objects::nonNull).distinct().toList();
+        for (var code : categories) {
+            jdbc.sql("INSERT INTO news_article_category (article_id, category_code) VALUES (?, ?)")
+                    .params(claim.id(), code).update();
+        }
+    }
+
+    List<Card> ready(String category, Long excludeArticleId, int page, int size) {
+        var cards = visible("SELECT a.id, a.original_title, a.published_date, a.source_name, a.image_json, a.summary_json ",
+                " ORDER BY a.published_date DESC, a.id DESC LIMIT :size OFFSET :offset", category, excludeArticleId)
+                .param("size", size).param("offset", (long) page * size).query((row, index) ->
+                        new Card(row.getLong("id"), row.getString("original_title"),
+                                row.getObject("published_date", LocalDate.class), row.getString("source_name"), image(row),
+                                strings(row.getString("summary_json")).getFirst(), List.of(), List.of())).list();
+        var categoryCodes = categories(cards.stream().map(Card::id).toList());
+        return cards.stream().map(card -> new Card(card.id(), card.title(), card.publishedDate(), card.sourceName(),
+                card.image(), card.excerpt(), List.of(), categoryCodes.getOrDefault(card.id(), List.of()))).toList();
+    }
+
+    long countReady(String category, Long excludeArticleId) {
+        return visible("SELECT COUNT(*) ", "", category, excludeArticleId).query(Long.class).single();
+    }
+
+    private JdbcClient.StatementSpec visible(String select, String suffix, String category, Long excludeArticleId) {
+        return jdbc.sql(select + VISIBLE_ARTICLES + suffix)
+                .param("previewEnabled", settings.previewEnabled())
+                .param("excluded", excludeArticleId, java.sql.Types.BIGINT)
+                .param("category", category, java.sql.Types.VARCHAR);
+    }
+
+    Optional<Detail> detail(long id) {
+        return jdbc.sql("""
+                SELECT * FROM news_article WHERE id = ? AND status = 'READY' AND (preview = FALSE OR ? = TRUE)
+                """).params(id, settings.previewEnabled()).query(this::mapDetail).optional()
+                .map(saved -> new Detail(saved.id(), saved.title(), saved.originalTitle(), saved.publishedDate(),
+                        saved.sourceName(), saved.originalUrl(), saved.authors(), saved.licenseUrl(), saved.image(),
+                        saved.summary(), saved.keywords(), saved.excerpt(), List.of(), List.of(),
+                        categories(List.of(id)).getOrDefault(id, List.of())));
+    }
+
+    private Detail mapDetail(ResultSet row, int index) throws SQLException {
+        long id = row.getLong("id");
+        String title = row.getString("original_title");
+        var summary = strings(row.getString("summary_json"));
+        return new Detail(id, title, title, row.getObject("published_date", LocalDate.class),
+                row.getString("source_name"), row.getString("original_url"), strings(row.getString("authors_json")),
+                row.getString("license_url"), image(row), summary, strings(row.getString("keywords_json")),
+                summary.getFirst(), List.of(), List.of(), List.of());
+    }
+
+    private Image image(ResultSet row) throws SQLException {
+        String value = row.getString("image_json");
+        return value == null ? null : read(value, new TypeReference<Image>() {});
+    }
+
+    private Map<Long, List<String>> categories(List<Long> articleIds) {
+        if (articleIds.isEmpty()) return Map.of();
+        var result = new HashMap<Long, List<String>>();
+        jdbc.sql("""
+                SELECT article_id, category_code FROM news_article_category
+                WHERE article_id IN (:ids) ORDER BY category_code
+                """).param("ids", articleIds).query(row -> {
+            result.computeIfAbsent(row.getLong("article_id"), ignored -> new ArrayList<>())
+                    .add(row.getString("category_code"));
+        });
+        return result;
+    }
+
+    record ArticleField(long articleId, RelatedField field) {}
+
+    List<ArticleField> fields(Collection<Long> articleIds) {
+        if (articleIds.isEmpty()) return List.of();
+        return jdbc.sql("""
+                SELECT af.article_id, rf.id, rf.name
+                FROM news_article_research_field af
+                JOIN research_field rf ON rf.id = af.research_field_id
+                WHERE af.article_id IN (:ids) ORDER BY af.article_id, af.position_no
+                """).param("ids", articleIds).query((r, i) ->
+                new ArticleField(r.getLong("article_id"),
+                        new RelatedField(r.getLong("id"), r.getString("name")))).list();
+    }
+
+    record LabRow(long id, String name, Department department, Professor professor) {}
+
+    List<RelatedLab> relatedLabs(long articleId) {
+        var rows = jdbc.sql("""
+                SELECT l.id, l.name, d.id AS department_id, d.name AS department, p.name AS professor
+                FROM news_article_research_field af
+                JOIN laboratory_research_field lf ON lf.research_field_id = af.research_field_id
+                JOIN laboratory l ON l.id = lf.laboratory_id AND l.deleted_at IS NULL
+                JOIN department d ON d.id = l.department_id
+                JOIN professor p ON p.id = l.professor_id
+                WHERE af.article_id = ? GROUP BY l.id, l.name, d.id, d.name, p.name
+                ORDER BY COUNT(*) DESC, l.id LIMIT 3
+                """).param(articleId).query((r, i) -> new LabRow(r.getLong("id"), r.getString("name"),
+                new Department(r.getLong("department_id"), r.getString("department")),
+                new Professor(r.getString("professor")))).list();
+        if (rows.isEmpty()) return List.of();
+        var fields = laboratoryFields.findFieldsByLaboratoryIds(rows.stream().map(LabRow::id).toList()).stream()
+                .collect(java.util.stream.Collectors.groupingBy(
+                        com.sebu.backend.laboratory.repository.LaboratoryResearchFieldProjection::getLaboratoryId,
+                        java.util.stream.Collectors.mapping(
+                                com.sebu.backend.laboratory.repository.LaboratoryResearchFieldProjection::getName,
+                                java.util.stream.Collectors.toList())));
+        return rows.stream().map(row -> new RelatedLab(row.id(), row.name(), row.department(), row.professor(),
+                fields.getOrDefault(row.id(), List.of()))).toList();
+    }
+
+    private String write(Object value) {
+        try {
+            return json.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize news data", exception);
+        }
+    }
+
+    private List<String> strings(String value) {
+        return read(value, new TypeReference<List<String>>() {});
+    }
+
+    private <T> T read(String value, TypeReference<T> type) {
+        try {
+            return json.readValue(value, type);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not read saved news data", exception);
+        }
+    }
+}
