@@ -38,6 +38,14 @@ class NewsController {
         return ResponseEntity.created(URI.create("/api/v1/news/articles/" + result.id())).body(data);
     }
 
+    @Operation(summary = "로컬 저장 기사 재분석",
+            description = "저장된 원문으로 다시 분석합니다. 새 분석이 성공하면 같은 기사 ID의 요약, 분야, 추천 연구실이 갱신됩니다.")
+    @PostMapping("/{articleId}/reanalyze")
+    ApiResponse<Detail> reanalyze(@PathVariable long articleId) {
+        if (articleId <= 0) throw invalidInput();
+        return ApiResponse.success(news.reanalyze(articleId));
+    }
+
     @Operation(summary = "저장된 뉴스 기사 목록")
     @GetMapping
     ApiResponse<NewsService.Page> list(@RequestParam(required = false) String category,

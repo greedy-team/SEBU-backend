@@ -34,6 +34,7 @@ class NewsRepository {
             """;
 
     record Claim(long id, String token, boolean existing) {}
+    record ReanalysisText(String title, String body) {}
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
@@ -121,16 +122,66 @@ class NewsRepository {
                 .param(source.body()).param(write(result.analysis().summary())).param(write(result.analysis().keywords()))
                 .param(source.preview()).param(result.model()).param(result.elapsedMs()).param(result.inputTokens())
                 .param(result.outputTokens()).param(processingMs).param(claim.id()).param(claim.token()).update() != 1) {
-            throw new NewsFailure(org.springframework.http.HttpStatus.CONFLICT, "NEWS_IMPORT_IN_PROGRESS", "기사 처리권이 만료되었습니다.");
+            throw analysisConflict();
         }
+        saveFieldLinks(claim.id(), result.analysis().fieldMatches());
+    }
+
+    Optional<ReanalysisText> reanalysisText(long id) {
+        return jdbc.sql("""
+                SELECT original_title, body FROM news_article
+                WHERE id = ? AND status = 'READY' AND preview = FALSE AND CHAR_LENGTH(body) > 0
+                """).param(id).query((row, index) ->
+                new ReanalysisText(row.getString("original_title"), row.getString("body"))).optional();
+    }
+
+    Claim claimReanalysis(long id) {
+        String token = UUID.randomUUID().toString();
+        Instant now = Instant.now();
+        int updated = jdbc.sql("""
+                UPDATE news_article SET attempt_token = ?, updated_at = ?
+                WHERE id = ? AND status = 'READY' AND preview = FALSE
+                    AND (attempt_token IS NULL OR updated_at < ?)
+                """).params(token, Timestamp.from(now), id, Timestamp.from(now.minus(5, ChronoUnit.MINUTES))).update();
+        if (updated != 1) throw analysisConflict();
+        return new Claim(id, token, false);
+    }
+
+    void releaseReanalysis(Claim claim) {
+        jdbc.sql("UPDATE news_article SET attempt_token = NULL WHERE id = ? AND status = 'READY' AND attempt_token = ?")
+                .params(claim.id(), claim.token()).update();
+    }
+
+    @Transactional
+    public void completeReanalysis(Claim claim, Result result, long processingMs) {
+        int updated = jdbc.sql("""
+                UPDATE news_article SET attempt_token = NULL, updated_at = ?,
+                    summary_json = ?, keywords_json = ?, model_id = ?, claude_elapsed_ms = ?,
+                    input_tokens = ?, output_tokens = ?, processing_ms = ?
+                WHERE id = ? AND status = 'READY' AND preview = FALSE AND attempt_token = ?
+                """).params(Timestamp.from(Instant.now()), write(result.analysis().summary()),
+                write(result.analysis().keywords()), result.model(), result.elapsedMs(), result.inputTokens(),
+                result.outputTokens(), processingMs, claim.id(), claim.token()).update();
+        if (updated != 1) throw analysisConflict();
+        jdbc.sql("DELETE FROM news_article_category WHERE article_id = ?").param(claim.id()).update();
+        jdbc.sql("DELETE FROM news_article_research_field WHERE article_id = ?").param(claim.id()).update();
+        saveFieldLinks(claim.id(), result.analysis().fieldMatches());
+    }
+
+    private NewsFailure analysisConflict() {
+        return new NewsFailure(org.springframework.http.HttpStatus.CONFLICT, "NEWS_IMPORT_IN_PROGRESS",
+                "기사를 처리 중이거나 처리권이 만료되었습니다.");
+    }
+
+    private void saveFieldLinks(long articleId, List<FieldMatch> fieldMatches) {
         int position = 0;
-        for (var match : result.analysis().fieldMatches()) {
+        for (var match : fieldMatches) {
             String reason = match.evidenceParagraph() == 0 ? match.reason()
                     : match.reason() + " [원문 문단: " + match.evidenceParagraph() + "]";
             jdbc.sql("""
                     INSERT INTO news_article_research_field (article_id, research_field_id, position_no, reason)
                     VALUES (?, ?, ?, ?)
-                    """).params(claim.id(), match.id(), ++position, reason).update();
+                    """).params(articleId, match.id(), ++position, reason).update();
         }
         jdbc.sql("""
                 INSERT INTO news_article_category (article_id, category_code)
@@ -139,7 +190,7 @@ class NewsRepository {
                 JOIN news_research_field_tab_mapping tab
                     ON tab.research_field_id = article_field.research_field_id
                 WHERE article_field.article_id = ?
-                """).param(claim.id()).update();
+                """).param(articleId).update();
     }
 
     List<Card> ready(String category, Long excludeArticleId, int page, int size) {

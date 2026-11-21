@@ -121,7 +121,7 @@ public class SecurityConfiguration {
                         authorize.requestMatchers(GET, "/api/v1/news/articles", "/api/v1/news/articles/*")
                                 .access((authentication, context) -> new AuthorizationDecision(
                                         localAddress(context.getRequest().getRemoteAddr())))
-                                .requestMatchers(POST, "/api/v1/news/articles/import")
+                                .requestMatchers(POST, "/api/v1/news/articles/import", "/api/v1/news/articles/*/reanalyze")
                                 .access((authentication, context) -> new AuthorizationDecision(
                                         localAddress(context.getRequest().getRemoteAddr())));
                     }

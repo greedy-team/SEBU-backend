@@ -65,6 +65,27 @@ class NewsService {
         }
     }
 
+    Detail reanalyze(long articleId) {
+        long started = System.nanoTime();
+        var article = repository.reanalysisText(articleId).orElseThrow(NewsService::missingArticle);
+        var claim = repository.claimReanalysis(articleId);
+        try {
+            var candidates = repository.candidates();
+            var paragraphs = paragraphsOf(article.body());
+            var raw = claude.analyze(article.title(), paragraphs, candidates);
+            var result = validatedResult(raw, candidates, paragraphs.size(), false);
+            repository.completeReanalysis(claim, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+        } catch (RuntimeException failure) {
+            try {
+                repository.releaseReanalysis(claim);
+            } catch (RuntimeException releaseFailure) {
+                failure.addSuppressed(releaseFailure);
+            }
+            throw failure;
+        }
+        return detail(articleId);
+    }
+
     private List<String> paragraphsOf(String body) {
         return body.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
     }
@@ -132,11 +153,14 @@ class NewsService {
     }
 
     Detail detail(long id) {
-        var saved = repository.detail(id).orElseThrow(() -> new NewsFailure(HttpStatus.NOT_FOUND,
-                "NEWS_ARTICLE_NOT_FOUND", "해당 기사를 찾을 수 없습니다."));
+        var saved = repository.detail(id).orElseThrow(NewsService::missingArticle);
         var fields = repository.fields(List.of(id)).stream().map(NewsRepository.ArticleField::field).toList();
         return new Detail(id, saved.title(), saved.originalTitle(), saved.publishedDate(), saved.sourceName(),
                 saved.originalUrl(), saved.authors(), saved.licenseUrl(), saved.image(), saved.summary(),
                 saved.keywords(), saved.excerpt(), fields, repository.relatedLabs(id), saved.categoryCodes());
+    }
+
+    private static NewsFailure missingArticle() {
+        return new NewsFailure(HttpStatus.NOT_FOUND, "NEWS_ARTICLE_NOT_FOUND", "해당 기사를 찾을 수 없습니다.");
     }
 }
