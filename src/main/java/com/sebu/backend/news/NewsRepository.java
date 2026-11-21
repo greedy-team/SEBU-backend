@@ -32,6 +32,17 @@ class NewsRepository {
                     SELECT 1 FROM news_article_category c WHERE c.article_id = a.id AND c.category_code = :category
                 ))
             """;
+    private static final String RELATED_LABS = """
+            WITH ranked_fields AS (%s)
+            SELECT l.id, l.name, d.id AS department_id, d.name AS department, p.name AS professor
+            FROM ranked_fields af
+            JOIN laboratory_research_field lf ON lf.research_field_id = af.research_field_id
+            JOIN laboratory l ON l.id = lf.laboratory_id AND l.deleted_at IS NULL
+            JOIN department d ON d.id = l.department_id
+            JOIN professor p ON p.id = l.professor_id
+            GROUP BY l.id, l.name, d.id, d.name, p.name
+            ORDER BY SUM(CASE af.position_no WHEN 1 THEN 4 WHEN 2 THEN 2 ELSE 1 END) DESC, l.id LIMIT 3
+            """;
 
     record Claim(long id, String token, boolean existing) {}
     record ReanalysisText(String title, String body) {}
@@ -271,16 +282,24 @@ class NewsRepository {
     record LabRow(long id, String name, Department department, Professor professor) {}
 
     List<RelatedLab> relatedLabs(long articleId) {
-        var rows = jdbc.sql("""
-                SELECT l.id, l.name, d.id AS department_id, d.name AS department, p.name AS professor
-                FROM news_article_research_field af
-                JOIN laboratory_research_field lf ON lf.research_field_id = af.research_field_id
-                JOIN laboratory l ON l.id = lf.laboratory_id AND l.deleted_at IS NULL
-                JOIN department d ON d.id = l.department_id
-                JOIN professor p ON p.id = l.professor_id
-                WHERE af.article_id = ? GROUP BY l.id, l.name, d.id, d.name, p.name
-                ORDER BY SUM(CASE af.position_no WHEN 1 THEN 4 WHEN 2 THEN 2 ELSE 1 END) DESC, l.id LIMIT 3
-                """).param(articleId).query((r, i) -> new LabRow(r.getLong("id"), r.getString("name"),
+        return relatedLabs(jdbc.sql(RELATED_LABS.formatted("""
+                SELECT research_field_id, position_no
+                FROM news_article_research_field WHERE article_id = :articleId
+                """)).param("articleId", articleId));
+    }
+
+    List<RelatedLab> relatedLabsForFields(List<Long> orderedFieldIds) {
+        if (orderedFieldIds.isEmpty()) return List.of();
+        return relatedLabs(jdbc.sql(RELATED_LABS.formatted("""
+                SELECT research_field_id, position_no
+                FROM JSON_TABLE(:fieldIds, '$[*]' COLUMNS (
+                    research_field_id BIGINT PATH '$', position_no FOR ORDINALITY
+                )) fields
+                """)).param("fieldIds", write(orderedFieldIds)));
+    }
+
+    private List<RelatedLab> relatedLabs(JdbcClient.StatementSpec query) {
+        var rows = query.query((r, i) -> new LabRow(r.getLong("id"), r.getString("name"),
                 new Department(r.getLong("department_id"), r.getString("department")),
                 new Professor(r.getString("professor")))).list();
         if (rows.isEmpty()) return List.of();
