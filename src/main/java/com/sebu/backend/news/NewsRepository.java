@@ -24,11 +24,6 @@ import java.util.*;
 @Profile("ai-local")
 @ConditionalOnProperty(name = "app.news.enabled", havingValue = "true")
 class NewsRepository {
-    private static final Map<Long, String> FIELD_CATEGORIES = Map.of(
-            101L, "ROBOTICS", // 로봇공학
-            250L, "ROBOTICS", // 지능형 로봇
-            268L, "ROBOTICS"  // 인간-로봇 상호작용
-    );
     private static final String VISIBLE_ARTICLES = """
             FROM news_article a
             WHERE a.status = 'READY' AND (a.preview = FALSE OR :previewEnabled = TRUE)
@@ -135,12 +130,14 @@ class NewsRepository {
                     VALUES (?, ?, ?, ?)
                     """).params(claim.id(), match.id(), ++position, match.reason()).update();
         }
-        var categories = result.analysis().fieldMatches().stream()
-                .map(match -> FIELD_CATEGORIES.get(match.id())).filter(Objects::nonNull).distinct().toList();
-        for (var code : categories) {
-            jdbc.sql("INSERT INTO news_article_category (article_id, category_code) VALUES (?, ?)")
-                    .params(claim.id(), code).update();
-        }
+        jdbc.sql("""
+                INSERT INTO news_article_category (article_id, category_code)
+                SELECT DISTINCT article_field.article_id, tab.category_code
+                FROM news_article_research_field article_field
+                JOIN news_research_field_tab_mapping tab
+                    ON tab.research_field_id = article_field.research_field_id
+                WHERE article_field.article_id = ?
+                """).param(claim.id()).update();
     }
 
     List<Card> ready(String category, Long excludeArticleId, int page, int size) {
