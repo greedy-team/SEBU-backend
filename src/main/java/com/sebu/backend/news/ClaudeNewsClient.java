@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.news.NewsModels.Analysis;
 import com.sebu.backend.news.NewsModels.Candidate;
 import com.sebu.backend.news.NewsModels.Result;
-import com.sebu.backend.news.NewsModels.Source;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -19,9 +18,11 @@ import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 @Component
 @Profile("ai-local")
@@ -38,7 +39,8 @@ class ClaudeNewsClient {
     ClaudeNewsClient(ObjectMapper json, NewsSettings settings) {
         this.json = json;
         this.settings = settings;
-        this.http = new OkHttpClient.Builder().callTimeout(settings.timeout())
+        this.http = new OkHttpClient.Builder()
+                .callTimeout(settings.timeout()).readTimeout(settings.timeout())
                 .followRedirects(false).retryOnConnectionFailure(false).build();
         this.prompt = resource("/news/claude-system-prompt.txt");
         try {
@@ -55,12 +57,18 @@ class ClaudeNewsClient {
         }
     }
 
-    Result analyze(Source source, List<Candidate> candidates) {
+    Result analyze(String originalTitle, List<String> paragraphs, List<Candidate> candidates) {
         requireConfigured();
         long started = System.nanoTime();
         try {
-            String input = json.writeValueAsString(Map.of("originalTitle", source.title(),
-                    "body", source.body(), "researchFieldCandidates", candidates));
+            var numberedText = new LinkedHashMap<Integer, String>();
+            for (int index = 0; index < paragraphs.size(); index++) {
+                numberedText.put(index + 1, paragraphs.get(index));
+            }
+            String catalog = candidates.stream().map(candidate -> candidate.id() + " = " + candidate.name())
+                    .collect(Collectors.joining("\n"));
+            String input = json.writeValueAsString(Map.of("originalTitle", originalTitle,
+                    "originalParagraphs", numberedText, "researchFieldCandidates", catalog));
             var payload = Map.of("model", settings.anthropicModel(), "max_tokens", 1400,
                     "system", prompt, "messages", List.of(Map.of("role", "user", "content", input)),
                     "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
@@ -76,7 +84,7 @@ class ClaudeNewsClient {
                 if (bytes.length > 131_072) throw NewsFailure.invalidAnalysis();
                 var message = json.readTree(bytes);
                 if (message == null || !"end_turn".equals(message.path("stop_reason").asText())) {
-                    throw NewsFailure.invalidAnalysis();
+                    throw NewsFailure.invalidAnalysis("Claude가 구조화 응답을 정상 종료하지 않았습니다.");
                 }
                 var content = message.path("content");
                 if (!content.isArray() || content.size() != 1 || !"text".equals(content.get(0).path("type").asText())) {

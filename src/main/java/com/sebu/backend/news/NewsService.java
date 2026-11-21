@@ -48,10 +48,11 @@ class NewsService {
         String stage = "CLAUDE";
         try {
             var candidates = repository.candidates();
-            Result result = preview ? NewsPreview.analyze(candidates) : claude.analyze(source, candidates);
+            var paragraphs = paragraphsOf(source.body());
+            Result result = preview ? NewsPreview.analyze(candidates)
+                    : claude.analyze(source.title(), paragraphs, candidates);
             stage = "VALIDATION";
-            result = new Result(validate(result.analysis(), candidates), result.model(), result.elapsedMs(),
-                    result.inputTokens(), result.outputTokens());
+            result = validatedResult(result, candidates, paragraphs.size(), preview);
             stage = "STORAGE";
             repository.complete(claim, source, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             return new Imported(claim.id(), source.originalUrl(), false);
@@ -64,19 +65,30 @@ class NewsService {
         }
     }
 
-    private Analysis validate(Analysis value, List<Candidate> candidates) {
+    private List<String> paragraphsOf(String body) {
+        return body.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
+    }
+
+    private Result validatedResult(Result result, List<Candidate> candidates, int paragraphCount, boolean preview) {
+        var analysis = validate(result.analysis(), candidates, paragraphCount, preview);
+        return new Result(analysis, result.model(), result.elapsedMs(), result.inputTokens(), result.outputTokens());
+    }
+
+    private Analysis validate(Analysis value, List<Candidate> candidates, int paragraphCount, boolean preview) {
         if (value == null || value.summary() == null || value.summary().size() != 3
                 || value.keywords() == null || value.keywords().size() > 32
                 || value.fieldMatches() == null || value.fieldMatches().size() > 3) throw NewsFailure.invalidAnalysis();
         var summary = value.summary().stream().map(text -> bounded(text, 500)).toList();
         if (summary.stream().anyMatch(text -> !text.matches("(?s).*[가-힣].*") || text.lines().count() != 1)) {
-            throw NewsFailure.invalidAnalysis();
+            throw NewsFailure.invalidAnalysis("한국어 요약을 한 줄씩 반환해야 합니다.");
         }
         for (var sentence : summary) {
             var iterator = java.text.BreakIterator.getSentenceInstance(Locale.KOREAN);
             iterator.setText(sentence);
             iterator.first();
-            if (iterator.next() != sentence.length()) throw NewsFailure.invalidAnalysis();
+            if (iterator.next() != sentence.length()) {
+                throw NewsFailure.invalidAnalysis("요약 배열의 각 항목은 한 문장이어야 합니다.");
+            }
         }
         var keywords = new LinkedHashMap<String, String>();
         for (var raw : value.keywords()) {
@@ -84,14 +96,18 @@ class NewsService {
             keywords.putIfAbsent(keyword.toLowerCase(Locale.ROOT), keyword);
         }
         if (keywords.isEmpty() || keywords.size() > 8) throw NewsFailure.invalidAnalysis();
-        var ids = candidates.stream().map(Candidate::id).collect(Collectors.toSet());
+        var namesById = candidates.stream().collect(Collectors.toMap(Candidate::id, Candidate::name));
         var matched = new HashSet<Long>();
         var fields = new ArrayList<FieldMatch>();
         for (var match : value.fieldMatches()) {
-            if (match == null || match.id() <= 0 || !ids.contains(match.id()) || !matched.add(match.id())) {
-                throw NewsFailure.invalidAnalysis();
+            if (match == null || !namesById.containsKey(match.id())
+                    || !namesById.get(match.id()).equals(match.fieldName())
+                    || (!preview && (match.evidenceParagraph() < 1 || match.evidenceParagraph() > paragraphCount))
+                    || !matched.add(match.id())) {
+                continue;
             }
-            fields.add(new FieldMatch(match.id(), bounded(match.reason(), 600)));
+            fields.add(new FieldMatch(match.id(), match.fieldName(), bounded(match.reason(), 350),
+                    match.evidenceParagraph()));
         }
         return new Analysis(summary, List.copyOf(keywords.values()), fields);
     }

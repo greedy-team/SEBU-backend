@@ -18,8 +18,8 @@ final class NewsPreview {
         var matches = candidates.stream().filter(candidate -> {
             String name = candidate.name().toLowerCase(Locale.ROOT);
             return name.contains("로봇") || name.contains("robot");
-        }).limit(1).map(candidate -> new FieldMatch(candidate.id(),
-                "예시 문서가 보행 공간에서의 로봇 이동을 다룹니다.")).toList();
+        }).limit(1).map(candidate -> new FieldMatch(candidate.id(), candidate.name(),
+                "예시 문서가 보행 공간에서의 로봇 이동을 다룹니다.", 0)).toList();
         return new Result(new Analysis(List.of(
                 "도시에서 이동하는 로봇은 보행자의 움직임을 알아차려야 합니다.",
                 "좁고 혼잡한 공간에서는 안전하게 길을 찾는 기능이 중요합니다.",

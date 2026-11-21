@@ -125,10 +125,12 @@ class NewsRepository {
         }
         int position = 0;
         for (var match : result.analysis().fieldMatches()) {
+            String reason = match.evidenceParagraph() == 0 ? match.reason()
+                    : match.reason() + " [원문 문단: " + match.evidenceParagraph() + "]";
             jdbc.sql("""
                     INSERT INTO news_article_research_field (article_id, research_field_id, position_no, reason)
                     VALUES (?, ?, ?, ?)
-                    """).params(claim.id(), match.id(), ++position, match.reason()).update();
+                    """).params(claim.id(), match.id(), ++position, reason).update();
         }
         jdbc.sql("""
                 INSERT INTO news_article_category (article_id, category_code)

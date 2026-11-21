@@ -17,6 +17,10 @@ final class NewsFailure extends RuntimeException {
     }
 
     static NewsFailure invalidAnalysis() {
-        return new NewsFailure(HttpStatus.BAD_GATEWAY, "NEWS_LLM_INVALID_OUTPUT", "기사 요약 결과를 확인할 수 없습니다.");
+        return invalidAnalysis("기사 요약 결과를 확인할 수 없습니다.");
+    }
+
+    static NewsFailure invalidAnalysis(String message) {
+        return new NewsFailure(HttpStatus.BAD_GATEWAY, "NEWS_LLM_INVALID_OUTPUT", message);
     }
 }

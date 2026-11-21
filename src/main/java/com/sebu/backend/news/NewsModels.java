@@ -8,7 +8,7 @@ final class NewsModels {
                   String sourceName, List<String> authors, String licenseUrl, Image image, boolean preview) {}
     record Image(String url, String credit, String licenseUrl) {}
     record Candidate(long id, String name) {}
-    record FieldMatch(long id, String reason) {}
+    record FieldMatch(long id, String fieldName, String reason, int evidenceParagraph) {}
     record Analysis(List<String> summary, List<String> keywords, List<FieldMatch> fieldMatches) {}
     record Result(Analysis analysis, String model, long elapsedMs, long inputTokens, long outputTokens) {}
     record RelatedField(long id, String name) {}
