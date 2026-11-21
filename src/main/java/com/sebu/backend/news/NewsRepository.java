@@ -24,7 +24,11 @@ import java.util.*;
 @Profile("ai-local")
 @ConditionalOnProperty(name = "app.news.enabled", havingValue = "true")
 class NewsRepository {
-    private static final Map<Long, String> FIELD_CATEGORIES = Map.of(101L, "ROBOTICS");
+    private static final Map<Long, String> FIELD_CATEGORIES = Map.of(
+            101L, "ROBOTICS", // 로봇공학
+            250L, "ROBOTICS", // 지능형 로봇
+            268L, "ROBOTICS"  // 인간-로봇 상호작용
+    );
     private static final String VISIBLE_ARTICLES = """
             FROM news_article a
             WHERE a.status = 'READY' AND (a.preview = FALSE OR :previewEnabled = TRUE)
