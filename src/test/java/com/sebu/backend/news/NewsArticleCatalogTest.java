@@ -4,13 +4,18 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.news.NewsArticleCatalog.CatalogPage;
 import com.sebu.backend.news.NewsArticleCatalog.Post;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 import java.time.LocalDate;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class NewsArticleCatalogTest {
     private static final LocalDate DAY = LocalDate.of(2026, 11, 20);
@@ -57,6 +62,38 @@ class NewsArticleCatalogTest {
         doReturn(new CatalogPage(List.of(), 0)).when(catalog).fetchPage(AFTER, BEFORE, 1);
 
         assertThat(catalog.latestOn(DAY)).isEmpty();
+    }
+
+    @Test
+    void retriesTheSamePageAfterATemporaryFailure() {
+        doThrow(failure(HttpStatus.SERVICE_UNAVAILABLE))
+                .doReturn(new CatalogPage(List.of(post("retry", "2026-11-20T03:00:00")), 1))
+                .when(catalog).fetchPage(AFTER, BEFORE, 1);
+
+        assertThat(catalog.latestOn(DAY)).containsExactly("https://360info.org/retry/");
+        verify(catalog, times(2)).fetchPage(AFTER, BEFORE, 1);
+    }
+
+    @Test
+    void stopsAfterThreeAttemptsOnPersistentTemporaryFailure() {
+        var failure = failure(HttpStatus.SERVICE_UNAVAILABLE);
+        doThrow(failure).when(catalog).fetchPage(AFTER, BEFORE, 1);
+
+        assertThatThrownBy(() -> catalog.latestOn(DAY)).isSameAs(failure);
+        verify(catalog, times(3)).fetchPage(AFTER, BEFORE, 1);
+    }
+
+    @Test
+    void doesNotRetryAnInvalidCatalogResponse() {
+        var failure = failure(HttpStatus.BAD_GATEWAY);
+        doThrow(failure).when(catalog).fetchPage(AFTER, BEFORE, 1);
+
+        assertThatThrownBy(() -> catalog.latestOn(DAY)).isSameAs(failure);
+        verify(catalog).fetchPage(AFTER, BEFORE, 1);
+    }
+
+    private static NewsFailure failure(HttpStatus status) {
+        return new NewsFailure(status, "NEWS_CATALOG_UNAVAILABLE", "Catalog unavailable.");
     }
 
     private static Post post(String slug, String date) {

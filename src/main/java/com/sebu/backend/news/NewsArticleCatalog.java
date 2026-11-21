@@ -1,6 +1,7 @@
 package com.sebu.backend.news;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
@@ -11,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -28,6 +30,7 @@ import java.util.Map;
 class NewsArticleCatalog {
     static final String SEOUL = "Asia/Seoul";
     static final int MAX_ARTICLES = 3;
+    private static final int MAX_PAGE_ATTEMPTS = 3;
     private static final int MAX_RESPONSE_BYTES = 128 * 1024;
     private static final HttpUrl POSTS = HttpUrl.get("https://360info.org/wp-json/wp/v2/posts");
     private final ObjectMapper json;
@@ -49,7 +52,7 @@ class NewsArticleCatalog {
         CatalogPage page;
         do {
             // WordPress uses an exclusive `after` and second-precision post dates.
-            page = fetchPage(start.minusSeconds(1).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
+            page = fetchPageWithRetry(start.minusSeconds(1).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                     end.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), number);
             for (var post : page.posts()) {
                 addEligible(post, start.toInstant(), end.toInstant(), urls);
@@ -62,6 +65,23 @@ class NewsArticleCatalog {
                 .limit(MAX_ARTICLES)
                 .map(Map.Entry::getKey)
                 .toList();
+    }
+
+    private CatalogPage fetchPageWithRetry(String after, String before, int number) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return fetchPage(after, before, number);
+            } catch (NewsFailure failure) {
+                if (failure.status != HttpStatus.SERVICE_UNAVAILABLE || attempt == MAX_PAGE_ATTEMPTS
+                        || Thread.currentThread().isInterrupted()) throw failure;
+                try {
+                    Thread.sleep(Duration.ofSeconds(attempt));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw failure;
+                }
+            }
+        }
     }
 
     private void addEligible(Post post, Instant start, Instant end, Map<String, Instant> urls) {
@@ -93,21 +113,26 @@ class NewsArticleCatalog {
                 .build();
         try (var response = http.newCall(request).execute()) {
             var body = response.body();
+            if (response.code() == 408 || response.code() >= 500) {
+                throw unavailable(HttpStatus.SERVICE_UNAVAILABLE);
+            }
             if (!response.isSuccessful() || body == null || body.contentType() == null
-                    || !body.contentType().subtype().equalsIgnoreCase("json")) throw unavailable();
+                    || !body.contentType().subtype().equalsIgnoreCase("json")) throw unavailable(HttpStatus.BAD_GATEWAY);
             var bytes = body.byteStream().readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (bytes.length > MAX_RESPONSE_BYTES) throw unavailable();
+            if (bytes.length > MAX_RESPONSE_BYTES) throw unavailable(HttpStatus.BAD_GATEWAY);
             List<Post> posts = json.readerForListOf(Post.class).readValue(bytes);
-            if (posts == null) throw unavailable();
+            if (posts == null) throw unavailable(HttpStatus.BAD_GATEWAY);
             String pages = response.header("X-WP-TotalPages");
             return new CatalogPage(posts, pages == null ? number : Integer.parseInt(pages));
-        } catch (IOException | NumberFormatException exception) {
-            throw unavailable();
+        } catch (JsonProcessingException | NumberFormatException exception) {
+            throw unavailable(HttpStatus.BAD_GATEWAY);
+        } catch (IOException exception) {
+            throw unavailable(HttpStatus.SERVICE_UNAVAILABLE);
         }
     }
 
-    private NewsFailure unavailable() {
-        return new NewsFailure(HttpStatus.BAD_GATEWAY, "NEWS_CATALOG_UNAVAILABLE",
+    private NewsFailure unavailable(HttpStatus status) {
+        return new NewsFailure(status, "NEWS_CATALOG_UNAVAILABLE",
                 "360info 기사 목록을 확인하지 못했습니다.");
     }
 }
