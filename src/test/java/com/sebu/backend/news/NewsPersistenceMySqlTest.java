@@ -5,12 +5,18 @@ import com.sebu.backend.laboratory.repository.LaboratoryResearchFieldRepository;
 import com.sebu.backend.news.NewsModels.Analysis;
 import com.sebu.backend.news.NewsModels.Card;
 import com.sebu.backend.news.NewsModels.Result;
+import com.sebu.backend.news.NewsModels.RelatedField;
 import com.sebu.backend.news.NewsModels.Source;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -20,9 +26,14 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 @Testcontainers(disabledWithoutDocker = true)
 class NewsPersistenceMySqlTest {
@@ -58,6 +69,58 @@ class NewsPersistenceMySqlTest {
                 .query(LocalDateTime.class).single()).isEqualTo(LocalDateTime.of(2026, 11, 20, 7, 0));
         assertThat(jdbc.sql("SELECT published_at_utc IS NULL FROM news_article WHERE original_title = 'legacy-first'")
                 .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void detailUsesTheSameSnapshotWhenAnalysisChangesDuringItsRead() {
+        var target = spy(repository());
+        long articleId = publish(target, "snapshot-test", "2026-11-20T05:00:00Z");
+        long beforeField = insertField("snapshot-before");
+        long afterField = insertField("snapshot-after");
+        jdbc.sql("""
+                INSERT INTO news_article_research_field (article_id, research_field_id, position_no, reason)
+                VALUES (?, ?, 1, 'reason')
+                """).params(articleId, beforeField).update();
+        jdbc.sql("INSERT INTO news_article_category VALUES (?, 'ROBOTICS')").param(articleId).update();
+
+        var transactions = new JdbcTransactionManager(dataSource);
+        var updated = new AtomicBoolean();
+        doAnswer(invocation -> {
+            if (updated.compareAndSet(false, true)) {
+                CompletableFuture.runAsync(() -> new TransactionTemplate(transactions).executeWithoutResult(status -> {
+                    jdbc.sql("UPDATE news_article SET summary_json = '[\"새 요약입니다.\"]' WHERE id = ?")
+                            .param(articleId).update();
+                    jdbc.sql("UPDATE news_article_research_field SET research_field_id = ? WHERE article_id = ?")
+                            .params(afterField, articleId).update();
+                    jdbc.sql("UPDATE news_article_category SET category_code = 'AI_DATA' WHERE article_id = ?")
+                            .param(articleId).update();
+                })).get(10, TimeUnit.SECONDS);
+            }
+            return invocation.callRealMethod();
+        }).when(target).fields(List.of(articleId));
+
+        var proxy = new ProxyFactory(target);
+        proxy.setProxyTargetClass(true);
+        var advice = new TransactionInterceptor();
+        advice.setTransactionManager(transactions);
+        advice.setTransactionAttributeSource(new AnnotationTransactionAttributeSource(false));
+        proxy.addAdvice(advice);
+        var repository = (NewsRepository) proxy.getProxy();
+
+        var before = repository.detail(articleId).orElseThrow();
+        assertThat(before.summary()).containsExactly("요약입니다.");
+        assertThat(before.researchFields()).extracting(RelatedField::id).containsExactly(beforeField);
+        assertThat(before.categoryCodes()).containsExactly("ROBOTICS");
+
+        var after = repository.detail(articleId).orElseThrow();
+        assertThat(after.summary()).containsExactly("새 요약입니다.");
+        assertThat(after.researchFields()).extracting(RelatedField::id).containsExactly(afterField);
+        assertThat(after.categoryCodes()).containsExactly("AI_DATA");
+    }
+
+    private static long insertField(String name) {
+        jdbc.sql("INSERT INTO research_field (name) VALUES (?)").param(name).update();
+        return jdbc.sql("SELECT id FROM research_field WHERE name = ?").param(name).query(Long.class).single();
     }
 
     private static NewsRepository repository() {

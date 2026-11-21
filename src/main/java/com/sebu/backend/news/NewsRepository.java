@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
@@ -232,13 +233,15 @@ class NewsRepository {
                 .param("category", category, java.sql.Types.VARCHAR);
     }
 
-    Optional<Detail> detail(long id) {
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Optional<Detail> detail(long id) {
         return jdbc.sql("""
                 SELECT * FROM news_article WHERE id = ? AND status = 'READY' AND (preview = FALSE OR ? = TRUE)
                 """).params(id, settings.previewEnabled()).query(this::mapDetail).optional()
                 .map(saved -> new Detail(saved.id(), saved.title(), saved.originalTitle(), saved.publishedDate(),
                         saved.sourceName(), saved.originalUrl(), saved.authors(), saved.licenseUrl(), saved.image(),
-                        saved.summary(), saved.keywords(), saved.excerpt(), List.of(), List.of(),
+                        saved.summary(), saved.keywords(), saved.excerpt(),
+                        fields(List.of(id)).stream().map(ArticleField::field).toList(), relatedLabs(id),
                         categories(List.of(id)).getOrDefault(id, List.of())));
     }
 

@@ -161,11 +161,7 @@ class NewsService {
     }
 
     Detail detail(long id) {
-        var saved = repository.detail(id).orElseThrow(NewsService::missingArticle);
-        var fields = repository.fields(List.of(id)).stream().map(NewsRepository.ArticleField::field).toList();
-        return new Detail(id, saved.title(), saved.originalTitle(), saved.publishedDate(), saved.sourceName(),
-                saved.originalUrl(), saved.authors(), saved.licenseUrl(), saved.image(), saved.summary(),
-                saved.keywords(), saved.excerpt(), fields, repository.relatedLabs(id), saved.categoryCodes());
+        return repository.detail(id).orElseThrow(NewsService::missingArticle);
     }
 
     private static NewsFailure missingArticle() {
