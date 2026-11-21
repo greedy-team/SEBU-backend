@@ -11,7 +11,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not create the temporary test path.' }
 try {
     Push-Location "${drive}\"
     try {
-        .\gradlew.bat test --tests com.sebu.backend.global.local.AiLocalConfigurationTest --no-daemon
+        .\gradlew.bat test --tests com.sebu.backend.global.local.AiLocalConfigurationTest --tests 'com.sebu.backend.news.News*Test' --no-daemon
         if ($LASTEXITCODE -ne 0) { throw 'Local isolation tests failed.' }
     } finally { Pop-Location }
 } finally { subst $drive /D }

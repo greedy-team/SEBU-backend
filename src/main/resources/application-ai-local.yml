@@ -49,6 +49,7 @@ app:
   news:
     enabled: ${NEWS_ENABLED:false}
     preview-enabled: ${NEWS_PREVIEW_ENABLED:false}
+    daily-import-enabled: ${NEWS_DAILY_IMPORT_ENABLED:false}
     anthropic-api-key: ${ANTHROPIC_API_KEY:}
     anthropic-model: ${ANTHROPIC_MODEL:}
     timeout: 45s
