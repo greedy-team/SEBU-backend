@@ -17,6 +17,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
@@ -121,14 +123,16 @@ class NewsRepository {
     }
 
     @Transactional
-    public void complete(Claim claim, Source source, Result result, long processingMs) {
+    public void complete(Claim claim, Source source, Result result, long processingMs, Instant publishedAt) {
+        var publishedAtUtc = publishedAt == null ? null : LocalDateTime.ofInstant(publishedAt, ZoneOffset.UTC);
         if (jdbc.sql("""
                 UPDATE news_article SET status = 'READY', attempt_token = NULL, updated_at = ?,
-                    source_name = ?, authors_json = ?, license_url = ?, image_json = ?, body = ?,
+                    published_at_utc = ?, source_name = ?, authors_json = ?, license_url = ?, image_json = ?, body = ?,
                     summary_json = ?, keywords_json = ?, preview = ?, model_id = ?, claude_elapsed_ms = ?,
                     input_tokens = ?, output_tokens = ?, processing_ms = ?
                 WHERE id = ? AND attempt_token = ? AND status = 'PROCESSING'
-                """).param(Timestamp.from(Instant.now())).param(source.sourceName()).param(write(source.authors()))
+                """).param(Timestamp.from(Instant.now())).param(publishedAtUtc)
+                .param(source.sourceName()).param(write(source.authors()))
                 .param(source.licenseUrl()).param(source.image() == null ? null : write(source.image()))
                 .param(source.body()).param(write(result.analysis().summary())).param(write(result.analysis().keywords()))
                 .param(source.preview()).param(result.model()).param(result.elapsedMs()).param(result.inputTokens())
@@ -206,7 +210,8 @@ class NewsRepository {
 
     List<Card> ready(String category, Long excludeArticleId, int page, int size) {
         var cards = visible("SELECT a.id, a.original_title, a.published_date, a.source_name, a.image_json, a.summary_json ",
-                " ORDER BY a.published_date DESC, a.id DESC LIMIT :size OFFSET :offset", category, excludeArticleId)
+                " ORDER BY COALESCE(a.published_at_utc, CAST(a.published_date AS DATETIME)) DESC, a.id DESC"
+                        + " LIMIT :size OFFSET :offset", category, excludeArticleId)
                 .param("size", size).param("offset", (long) page * size).query((row, index) ->
                         new Card(row.getLong("id"), row.getString("original_title"),
                                 row.getObject("published_date", LocalDate.class), row.getString("source_name"), image(row),

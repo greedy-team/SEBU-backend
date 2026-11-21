@@ -1,6 +1,7 @@
 package com.sebu.backend.news;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sebu.backend.news.NewsArticleCatalog.ArticleLink;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -33,22 +34,24 @@ class NewsDailyImportSchedulerTest {
 
     @Test
     void continuesAfterAnExistingArticleAndASingleFailure() {
-        String existing = "https://360info.org/existing/";
-        String failing = "https://360info.org/failing/";
-        String newArticle = "https://360info.org/new-article/";
+        var existing = new ArticleLink("https://360info.org/existing/", Instant.parse("2026-11-20T12:00:00Z"));
+        var failing = new ArticleLink("https://360info.org/failing/", Instant.parse("2026-11-20T11:00:00Z"));
+        var newArticle = new ArticleLink("https://360info.org/new-article/", Instant.parse("2026-11-20T10:00:00Z"));
         when(catalog.latestOn(YESTERDAY_IN_SEOUL)).thenReturn(List.of(existing, failing, newArticle));
-        when(news.importArticle(existing)).thenReturn(new NewsService.Imported(4, existing, true));
-        when(news.importArticle(failing)).thenThrow(new NewsFailure(HttpStatus.BAD_GATEWAY, "NEWS_SOURCE_FETCH_FAILED",
-                "Article fetch failed."));
-        when(news.importArticle(newArticle)).thenReturn(new NewsService.Imported(5, newArticle, false));
+        when(news.importArticle(existing.url(), existing.publishedAt()))
+                .thenReturn(new NewsService.Imported(4, existing.url(), true));
+        when(news.importArticle(failing.url(), failing.publishedAt())).thenThrow(
+                new NewsFailure(HttpStatus.BAD_GATEWAY, "NEWS_SOURCE_FETCH_FAILED", "Article fetch failed."));
+        when(news.importArticle(newArticle.url(), newArticle.publishedAt()))
+                .thenReturn(new NewsService.Imported(5, newArticle.url(), false));
 
         scheduler.importYesterday();
 
         var order = inOrder(catalog, news);
         order.verify(catalog).latestOn(YESTERDAY_IN_SEOUL);
-        order.verify(news).importArticle(existing);
-        order.verify(news).importArticle(failing);
-        order.verify(news).importArticle(newArticle);
+        order.verify(news).importArticle(existing.url(), existing.publishedAt());
+        order.verify(news).importArticle(failing.url(), failing.publishedAt());
+        order.verify(news).importArticle(newArticle.url(), newArticle.publishedAt());
         order.verifyNoMoreInteractions();
     }
 

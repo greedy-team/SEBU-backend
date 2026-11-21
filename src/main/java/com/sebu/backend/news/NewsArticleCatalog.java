@@ -42,8 +42,9 @@ class NewsArticleCatalog {
 
     record Post(String link, @JsonProperty("date_gmt") String publishedGmt) {}
     record CatalogPage(List<Post> posts, int totalPages) {}
+    record ArticleLink(String url, Instant publishedAt) {}
 
-    List<String> latestOn(LocalDate seoulDay) {
+    List<ArticleLink> latestOn(LocalDate seoulDay) {
         var zone = ZoneId.of(SEOUL);
         var start = seoulDay.atStartOfDay(zone);
         var end = seoulDay.plusDays(1).atStartOfDay(zone);
@@ -63,7 +64,7 @@ class NewsArticleCatalog {
         return urls.entrySet().stream()
                 .sorted(Map.Entry.<String, Instant>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
                 .limit(MAX_ARTICLES)
-                .map(Map.Entry::getKey)
+                .map(entry -> new ArticleLink(entry.getKey(), entry.getValue()))
                 .toList();
     }
 

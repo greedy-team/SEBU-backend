@@ -11,7 +11,7 @@ final class NewsPreview {
     static Source source() {
         return new Source(NewsSource.PREVIEW_URL, "로봇은 도시의 보행 공간에 어떻게 적응할까?",
                 "로컬 화면 검증용 예시 문서입니다.", LocalDate.of(2026, 11, 21),
-                "SEBU 로컬 예시", List.of(), null, null, true);
+                null, "SEBU 로컬 예시", List.of(), null, null, true);
     }
 
     static Result analyze(List<Candidate> candidates) {

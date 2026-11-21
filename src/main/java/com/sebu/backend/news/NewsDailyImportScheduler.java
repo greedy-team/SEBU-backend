@@ -29,9 +29,9 @@ class NewsDailyImportScheduler {
     public void importYesterday() {
         var log = BatchLog.start("NEWS_DAILY_IMPORT");
         LocalDate day = LocalDate.ofInstant(clock.instant(), ZoneId.of(NewsArticleCatalog.SEOUL)).minusDays(1);
-        List<String> urls;
+        List<NewsArticleCatalog.ArticleLink> articles;
         try {
-            urls = catalog.latestOn(day);
+            articles = catalog.latestOn(day);
         } catch (RuntimeException failure) {
             log.failed(failure);
             return;
@@ -39,16 +39,16 @@ class NewsDailyImportScheduler {
 
         RuntimeException firstFailure = null;
         int failures = 0;
-        for (String url : urls) {
+        for (var article : articles) {
             try {
-                if (!news.importArticle(url).existing()) log.processed(1);
+                if (!news.importArticle(article.url(), article.publishedAt()).existing()) log.processed(1);
             } catch (RuntimeException failure) {
                 if (firstFailure == null) firstFailure = failure;
                 failures++;
             }
         }
         if (firstFailure == null) {
-            log.complete(urls.size() == NewsArticleCatalog.MAX_ARTICLES);
+            log.complete(articles.size() == NewsArticleCatalog.MAX_ARTICLES);
         } else {
             log.failed(failures, firstFailure);
         }

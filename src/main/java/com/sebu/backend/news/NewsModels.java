@@ -1,11 +1,13 @@
 package com.sebu.backend.news;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
 final class NewsModels {
     record Source(String originalUrl, String title, String body, LocalDate publishedDate,
-                  String sourceName, List<String> authors, String licenseUrl, Image image, boolean preview) {}
+                  Instant publishedAt, String sourceName, List<String> authors, String licenseUrl, Image image,
+                  boolean preview) {}
     record Image(String url, String credit, String licenseUrl) {}
     record Candidate(long id, String name) {}
     record FieldMatch(long id, String fieldName, String reason, int evidenceParagraph) {}

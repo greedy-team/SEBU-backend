@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.net.URI;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
@@ -106,23 +107,30 @@ class NewsSource {
                 .filter(name -> !name.isBlank()).distinct().toList();
         String title = titleElement.text();
         if (title.length() > 500) throw extraction();
-        return new Source(url, title, body, date(document, article), "360info", authors, LICENSE, image(article), false);
+        var published = publicationTime(document);
+        return new Source(url, title, body, date(article, published), published == null ? null : published.toInstant(),
+                "360info", authors, LICENSE, image(article), false);
     }
 
-    private LocalDate date(Document document, Element article) {
+    private LocalDate date(Element article, OffsetDateTime published) {
         Element date = article.selectFirst(".article__date");
         if (date != null) {
             try {
                 return LocalDate.parse(date.text().replaceFirst("(?i)^published on ", ""), DISPLAY_DATE);
             } catch (DateTimeParseException ignored) { /* Try machine-readable date. */ }
         }
-        Element published = document.selectFirst("meta[property=article:published_time]");
-        if (published != null) {
-            try {
-                return java.time.OffsetDateTime.parse(published.attr("content")).toLocalDate();
-            } catch (DateTimeParseException ignored) { /* No usable date. */ }
-        }
+        if (published != null) return published.toLocalDate();
         throw extraction();
+    }
+
+    private OffsetDateTime publicationTime(Document document) {
+        Element metadata = document.selectFirst("meta[property=article:published_time]");
+        if (metadata != null) {
+            try {
+                return OffsetDateTime.parse(metadata.attr("content"));
+            } catch (DateTimeParseException ignored) { /* The displayed date can still be used. */ }
+        }
+        return null;
     }
 
     private Image image(Element article) {

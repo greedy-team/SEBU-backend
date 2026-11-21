@@ -1,11 +1,13 @@
 package com.sebu.backend.news;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sebu.backend.news.NewsArticleCatalog.ArticleLink;
 import com.sebu.backend.news.NewsArticleCatalog.CatalogPage;
 import com.sebu.backend.news.NewsArticleCatalog.Post;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -38,7 +40,7 @@ class NewsArticleCatalogTest {
                 post("missing-date", null)
         ), 1)).when(catalog).fetchPage(AFTER, BEFORE, 1);
 
-        assertThat(catalog.latestOn(DAY)).containsExactly(
+        assertThat(catalog.latestOn(DAY)).extracting(ArticleLink::url).containsExactly(
                 "https://360info.org/last-second/", "https://360info.org/by-evening/", "https://360info.org/by-noon/");
     }
 
@@ -54,7 +56,9 @@ class NewsArticleCatalogTest {
                 post("invalid", "invalid")
         ), 2)).when(catalog).fetchPage(AFTER, BEFORE, 2);
 
-        assertThat(catalog.latestOn(DAY)).containsExactly("https://360info.org/new/", "https://360info.org/start/");
+        assertThat(catalog.latestOn(DAY)).containsExactly(
+                new ArticleLink("https://360info.org/new/", Instant.parse("2026-11-20T03:00:00Z")),
+                new ArticleLink("https://360info.org/start/", Instant.parse("2026-11-19T15:00:00Z")));
     }
 
     @Test
@@ -70,7 +74,8 @@ class NewsArticleCatalogTest {
                 .doReturn(new CatalogPage(List.of(post("retry", "2026-11-20T03:00:00")), 1))
                 .when(catalog).fetchPage(AFTER, BEFORE, 1);
 
-        assertThat(catalog.latestOn(DAY)).containsExactly("https://360info.org/retry/");
+        assertThat(catalog.latestOn(DAY)).containsExactly(
+                new ArticleLink("https://360info.org/retry/", Instant.parse("2026-11-20T03:00:00Z")));
         verify(catalog, times(2)).fetchPage(AFTER, BEFORE, 1);
     }
 

@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -29,6 +30,10 @@ class NewsService {
     record Imported(long id, String originalUrl, boolean existing) {}
 
     Imported importArticle(String input) {
+        return importArticle(input, null);
+    }
+
+    Imported importArticle(String input, Instant catalogPublishedAt) {
         long started = System.nanoTime();
         var requested = NewsSource.validate(input);
         String normalized = NewsSource.canonicalUrl(requested);
@@ -54,7 +59,10 @@ class NewsService {
             stage = "VALIDATION";
             result = validatedResult(result, candidates, paragraphs.size(), preview);
             stage = "STORAGE";
-            repository.complete(claim, source, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            Instant publishedAt = catalogPublishedAt != null && normalized.equals(source.originalUrl())
+                    ? catalogPublishedAt : source.publishedAt();
+            repository.complete(claim, source, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
+                    publishedAt);
             return new Imported(claim.id(), source.originalUrl(), false);
         } catch (NewsFailure failure) {
             repository.fail(claim, stage, failure.code);
