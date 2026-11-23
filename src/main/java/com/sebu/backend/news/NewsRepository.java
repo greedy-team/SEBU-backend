@@ -55,6 +55,7 @@ class NewsRepository {
 
     record Claim(long id, String token, boolean existing) {}
     record ReanalysisText(String title, String body) {}
+    record IllustrationTopic(String title, List<String> keywords) {}
     private record SavedDetail(Detail article, String body) {}
 
     private final JdbcClient jdbc;
@@ -131,17 +132,18 @@ class NewsRepository {
     }
 
     @Transactional
-    public void complete(Claim claim, Source source, Result result, long processingMs, Instant publishedAt) {
+    public void complete(Claim claim, Source source, Result result, long processingMs, Instant publishedAt,
+                         String illustration) {
         var publishedAtUtc = publishedAt == null ? null : LocalDateTime.ofInstant(publishedAt, ZoneOffset.UTC);
         if (jdbc.sql("""
                 UPDATE news_article SET status = 'READY', attempt_token = NULL, updated_at = ?,
-                    published_at_utc = ?, source_name = ?, authors_json = ?, license_url = ?, image_json = ?, body = ?,
+                    published_at_utc = ?, source_name = ?, authors_json = ?, license_url = ?, illustration_svg = ?, body = ?,
                     summary_json = ?, keywords_json = ?, preview = ?, model_id = ?, claude_elapsed_ms = ?,
                     input_tokens = ?, output_tokens = ?, processing_ms = ?
                 WHERE id = ? AND attempt_token = ? AND status = 'PROCESSING'
                 """).param(Timestamp.from(Instant.now())).param(publishedAtUtc)
                 .param(source.sourceName()).param(write(source.authors()))
-                .param(source.licenseUrl()).param(source.image() == null ? null : write(source.image()))
+                .param(source.licenseUrl()).param(illustration)
                 .param(source.body()).param(write(result.analysis().summary())).param(write(result.analysis().keywords()))
                 .param(source.preview()).param(result.model()).param(result.elapsedMs()).param(result.inputTokens())
                 .param(result.outputTokens()).param(processingMs).param(claim.id()).param(claim.token()).update() != 1) {
@@ -159,13 +161,23 @@ class NewsRepository {
     }
 
     Claim claimReanalysis(long id) {
+        return claimReady(id, false);
+    }
+
+    Claim claimIllustration(long id) {
+        return claimReady(id, true);
+    }
+
+    private Claim claimReady(long id, boolean needsIllustration) {
         String token = UUID.randomUUID().toString();
         Instant now = Instant.now();
         int updated = jdbc.sql("""
                 UPDATE news_article SET attempt_token = ?, updated_at = ?
                 WHERE id = ? AND status = 'READY' AND preview = FALSE
                     AND (attempt_token IS NULL OR updated_at < ?)
-                """).params(token, Timestamp.from(now), id, Timestamp.from(now.minus(5, ChronoUnit.MINUTES))).update();
+                    AND (? = FALSE OR illustration_svg IS NULL)
+                """).params(token, Timestamp.from(now), id, Timestamp.from(now.minus(5, ChronoUnit.MINUTES)),
+                needsIllustration).update();
         if (updated != 1) throw analysisConflict();
         return new Claim(id, token, false);
     }
@@ -173,6 +185,29 @@ class NewsRepository {
     void releaseReanalysis(Claim claim) {
         jdbc.sql("UPDATE news_article SET attempt_token = NULL WHERE id = ? AND status = 'READY' AND attempt_token = ?")
                 .params(claim.id(), claim.token()).update();
+    }
+
+    Optional<IllustrationTopic> illustrationTopic(long id) {
+        return jdbc.sql("""
+                SELECT original_title, COALESCE(keywords_json, '[]') AS keywords_json
+                FROM news_article WHERE id = ? AND status = 'READY' AND preview = FALSE
+                """).param(id).query((row, index) ->
+                new IllustrationTopic(row.getString("original_title"), strings(row.getString("keywords_json")))).optional();
+    }
+
+    void completeIllustration(Claim claim, String svg) {
+        int updated = jdbc.sql("""
+                UPDATE news_article SET illustration_svg = ?, attempt_token = NULL, updated_at = ?
+                WHERE id = ? AND status = 'READY' AND preview = FALSE AND attempt_token = ? AND illustration_svg IS NULL
+                """).params(svg, Timestamp.from(Instant.now()), claim.id(), claim.token()).update();
+        if (updated != 1) throw analysisConflict();
+    }
+
+    Optional<String> illustration(long id) {
+        return jdbc.sql("""
+                SELECT illustration_svg FROM news_article WHERE id = ? AND status = 'READY'
+                    AND (preview = FALSE OR ? = TRUE) AND illustration_svg IS NOT NULL
+                """).params(id, settings.previewEnabled()).query(String.class).optional();
     }
 
     @Transactional
@@ -215,7 +250,10 @@ class NewsRepository {
     }
 
     List<Card> ready(String category, Long excludeArticleId, String keyword, int page, int size) {
-        var cards = visible("SELECT a.id, a.original_title, a.published_date, a.source_name, a.image_json, a.summary_json ",
+        var cards = visible("""
+                SELECT a.id, a.original_title, a.published_date, a.source_name, a.summary_json,
+                       a.illustration_svg IS NOT NULL AS has_illustration
+                """,
                 " ORDER BY COALESCE(a.published_at_utc, CAST(a.published_date AS DATETIME)) DESC, a.id DESC"
                         + " LIMIT :size OFFSET :offset", category, excludeArticleId, keyword)
                 .param("size", size).param("offset", (long) page * size).query((row, index) ->
@@ -243,7 +281,9 @@ class NewsRepository {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<Detail> detail(long id) {
         return jdbc.sql("""
-                SELECT * FROM news_article WHERE id = ? AND status = 'READY' AND (preview = FALSE OR ? = TRUE)
+                SELECT id, original_title, published_date, source_name, original_url, authors_json, license_url, summary_json,
+                       keywords_json, preview, body, illustration_svg IS NOT NULL AS has_illustration
+                FROM news_article WHERE id = ? AND status = 'READY' AND (preview = FALSE OR ? = TRUE)
                 """).params(id, settings.previewEnabled()).query(this::mapDetail).optional()
                 .map(saved -> {
                     var article = saved.article();
@@ -290,8 +330,9 @@ class NewsRepository {
     }
 
     private Image image(ResultSet row) throws SQLException {
-        String value = row.getString("image_json");
-        return value == null ? null : read(value, new TypeReference<Image>() {});
+        return row.getBoolean("has_illustration")
+                ? new Image("/api/v1/news/articles/" + row.getLong("id") + "/illustration.svg", "AI_SVG")
+                : null;
     }
 
     private Map<Long, List<String>> categories(List<Long> articleIds) {

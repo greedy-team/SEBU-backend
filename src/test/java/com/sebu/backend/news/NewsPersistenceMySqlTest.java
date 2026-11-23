@@ -55,6 +55,10 @@ class NewsPersistenceMySqlTest {
         jdbc = JdbcClient.create(dataSource);
         insertLegacy("legacy-first");
         insertLegacy("legacy-second");
+        jdbc.sql("""
+                UPDATE news_article SET image_json = '{"url":"https://360info.org/old-photo.png"}'
+                WHERE original_title = 'legacy-first'
+                """).update();
         Flyway.configure().dataSource(dataSource).locations(LOCATIONS).load().migrate();
     }
 
@@ -94,6 +98,30 @@ class NewsPersistenceMySqlTest {
     }
 
     @Test
+    void preservesArticlesWhileStoringAndServingOnlyGeneratedIllustrations() {
+        var repository = repository();
+        var legacy = repository.ready(null, null, "legacy-first", 0, 20).getFirst();
+        assertThat(legacy.image()).isNull();
+        assertThat(repository.illustration(legacy.id())).isEmpty();
+
+        var shapes = new ObjectMapper().createArrayNode();
+        shapes.addObject().put("kind", "roundRect").put("color", "blue").put("x", 140).put("y", 70)
+                .put("w", 120).put("h", 60);
+        var rendererResult = NewsIllustration.render(shapes);
+        assertThat(rendererResult).startsWith("<svg");
+        long existingId = publish(repository, "illustration-backfill", "2026-11-20T08:00:00Z");
+        var before = repository.detail(existingId).orElseThrow();
+        var attempt = repository.claimIllustration(existingId);
+        repository.completeIllustration(attempt, rendererResult);
+        var after = repository.detail(existingId).orElseThrow();
+        assertThat(after.summary()).isEqualTo(before.summary());
+        assertThat(after.researchFields()).isEqualTo(before.researchFields());
+        assertThat(after.image()).isEqualTo(new NewsModels.Image(
+                "/api/v1/news/articles/" + existingId + "/illustration.svg", "AI_SVG"));
+        assertThat(repository.illustration(existingId)).contains(rendererResult);
+    }
+
+    @Test
     void attachesEvidenceOnlyToTheLabsWithTheMatchedField() {
         var repository = repository();
         var labIds = jdbc.sql("SELECT id FROM laboratory WHERE deleted_at IS NULL ORDER BY id LIMIT 2")
@@ -108,13 +136,13 @@ class NewsPersistenceMySqlTest {
 
         var source = new Source("https://360info.org/evidence-test/", "Evidence Test",
                 "Opening paragraph.\n\n  Matching passage from the article.  ",
-                DAY, null, "360info", List.of(), NewsSource.LICENSE, null, false);
+                DAY, null, "360info", List.of(), NewsSource.LICENSE, false);
         var claim = repository.claim(source);
         var fields = List.of(new FieldMatch(backedField, "evidence-backed", "분야 추천 근거", 2),
                 new FieldMatch(invalidField, "evidence-invalid", "저장된 문단이 범위를 벗어남", 30),
                 new FieldMatch(legacyField, "evidence-legacy", "이전 분석의 추천 이유", 0));
-        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), fields), "test", 0, 0, 0);
-        repository.complete(claim, source, result, 0, null);
+        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), fields, null), "test", 0, 0, 0);
+        repository.complete(claim, source, result, 0, null, null);
 
         var evidence = repository.detail(claim.id()).orElseThrow().recommendationEvidence();
         assertThat(evidence).containsOnlyKeys(firstLab, secondLab);
@@ -199,10 +227,10 @@ class NewsPersistenceMySqlTest {
     private long publish(NewsRepository repository, String title, String publishedAt) {
         var instant = Instant.parse(publishedAt);
         var source = new Source("https://360info.org/" + title + "/", title, "Test article body.", DAY, instant,
-                "360info", List.of(), null, null, false);
+                "360info", List.of(), null, false);
         var claim = repository.claim(source);
-        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), List.of()), "test", 0, 0, 0);
-        repository.complete(claim, source, result, 0, instant);
+        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), List.of(), null), "test", 0, 0, 0);
+        repository.complete(claim, source, result, 0, instant, null);
         return claim.id();
     }
 }

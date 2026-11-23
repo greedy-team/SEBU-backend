@@ -118,11 +118,13 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> {
                     if (environment.matchesProfiles("ai-local")
                             && environment.getProperty("app.news.enabled", Boolean.class, false)) {
-                        authorize.requestMatchers(GET, "/api/v1/news/articles", "/api/v1/news/articles/*")
+                        authorize.requestMatchers(GET, "/api/v1/news/articles", "/api/v1/news/articles/*",
+                                        "/api/v1/news/articles/*/illustration.svg")
                                 .access((authentication, context) -> new AuthorizationDecision(
                                         localAddress(context.getRequest().getRemoteAddr())))
                                 .requestMatchers(POST, "/api/v1/news/articles/import",
-                                        "/api/v1/news/articles/*/reanalyze", "/api/v1/news/articles/*/compare-mapping")
+                                        "/api/v1/news/articles/*/reanalyze", "/api/v1/news/articles/*/compare-mapping",
+                                        "/api/v1/news/articles/*/illustration")
                                 .access((authentication, context) -> new AuthorizationDecision(
                                         localAddress(context.getRequest().getRemoteAddr())));
                     }

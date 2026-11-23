@@ -1,6 +1,7 @@
 package com.sebu.backend.news;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.news.NewsModels.Analysis;
 import com.sebu.backend.news.NewsModels.Candidate;
@@ -34,7 +35,9 @@ class ClaudeNewsClient {
     private final NewsSettings settings;
     private final OkHttpClient http;
     private final String prompt;
-    private final com.fasterxml.jackson.databind.JsonNode schema;
+    private final String illustrationPrompt;
+    private final JsonNode schema;
+    private final JsonNode illustrationSchema;
 
     ClaudeNewsClient(ObjectMapper json, NewsSettings settings) {
         this.json = json;
@@ -43,11 +46,17 @@ class ClaudeNewsClient {
                 .callTimeout(settings.timeout()).readTimeout(settings.timeout())
                 .followRedirects(false).retryOnConnectionFailure(false).build();
         this.prompt = resource("/news/claude-system-prompt.txt");
+        this.illustrationPrompt = resource("/news/claude-illustration-prompt.txt");
         try {
             this.schema = json.readTree(resource("/news/claude-output-schema.json"));
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
+        var imageOutput = json.createObjectNode();
+        imageOutput.put("type", "object").put("additionalProperties", false);
+        imageOutput.putArray("required").add("illustration");
+        imageOutput.putObject("properties").set("illustration", schema.path("properties").path("illustration"));
+        this.illustrationSchema = imageOutput;
     }
 
     void requireConfigured() {
@@ -57,21 +66,49 @@ class ClaudeNewsClient {
         }
     }
 
-    Result analyze(String originalTitle, List<String> paragraphs, List<Candidate> candidates) {
+    Result analyze(String originalTitle, List<String> paragraphs, List<Candidate> candidates, boolean includeIllustration) {
+        var numberedText = new LinkedHashMap<Integer, String>();
+        for (int index = 0; index < paragraphs.size(); index++) {
+            numberedText.put(index + 1, paragraphs.get(index));
+        }
+        String catalog = candidates.stream().map(candidate -> candidate.id() + " = " + candidate.name())
+                .collect(Collectors.joining("\n"));
+        var completion = request(prompt + "\n\n" + illustrationPrompt, Map.of("originalTitle", originalTitle,
+                "originalParagraphs", numberedText, "researchFieldCandidates", catalog,
+                "includeIllustration", includeIllustration), schema, includeIllustration ? 2600 : 1400);
+        try {
+            var analysis = json.readerFor(Analysis.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                    .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+                    .<Analysis>readValue(completion.text());
+            var usage = completion.message().path("usage");
+            return new Result(analysis, completion.message().path("model").asText(settings.anthropicModel()),
+                    completion.elapsedMs(), usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw NewsFailure.invalidAnalysis();
+        }
+    }
+
+    JsonNode illustrate(String title, List<String> keywords) {
+        var completion = request(illustrationPrompt, Map.of("originalTitle", title, "keywords", keywords),
+                illustrationSchema, 1200);
+        try {
+            return json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(completion.text()).path("illustration");
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw NewsFailure.invalidAnalysis();
+        }
+    }
+
+    private record Completion(JsonNode message, String text, long elapsedMs) {}
+
+    private Completion request(String system, Map<String, ?> data, JsonNode outputSchema, int maxTokens) {
         requireConfigured();
         long started = System.nanoTime();
         try {
-            var numberedText = new LinkedHashMap<Integer, String>();
-            for (int index = 0; index < paragraphs.size(); index++) {
-                numberedText.put(index + 1, paragraphs.get(index));
-            }
-            String catalog = candidates.stream().map(candidate -> candidate.id() + " = " + candidate.name())
-                    .collect(Collectors.joining("\n"));
-            String input = json.writeValueAsString(Map.of("originalTitle", originalTitle,
-                    "originalParagraphs", numberedText, "researchFieldCandidates", catalog));
-            var payload = Map.of("model", settings.anthropicModel(), "max_tokens", 1400,
-                    "system", prompt, "messages", List.of(Map.of("role", "user", "content", input)),
-                    "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
+            var payload = Map.of("model", settings.anthropicModel(), "max_tokens", maxTokens,
+                    "system", system, "messages", List.of(Map.of("role", "user", "content", json.writeValueAsString(data))),
+                    "output_config", Map.of("format", Map.of("type", "json_schema", "schema", outputSchema)));
             var request = new Request.Builder().url(URL).header("x-api-key", settings.anthropicApiKey())
                     .header("anthropic-version", "2023-06-01")
                     .post(RequestBody.create(json.writeValueAsString(payload), JSON)).build();
@@ -90,14 +127,8 @@ class ClaudeNewsClient {
                 if (!content.isArray() || content.size() != 1 || !"text".equals(content.get(0).path("type").asText())) {
                     throw NewsFailure.invalidAnalysis();
                 }
-                var result = json.readerFor(Analysis.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-                        .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                        .<Analysis>readValue(content.get(0).path("text").asText());
-                var usage = message.path("usage");
-                return new Result(result, message.path("model").asText(settings.anthropicModel()),
-                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                        usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong());
+                return new Completion(message, content.get(0).path("text").asText(),
+                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
             }
         } catch (InterruptedIOException exception) {
             throw new NewsFailure(HttpStatus.GATEWAY_TIMEOUT, "NEWS_LLM_TIMEOUT", "Claude 응답 대기 시간이 초과됐습니다.");

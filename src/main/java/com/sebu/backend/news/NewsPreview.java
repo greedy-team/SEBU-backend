@@ -11,7 +11,7 @@ final class NewsPreview {
     static Source source() {
         return new Source(NewsSource.PREVIEW_URL, "로봇은 도시의 보행 공간에 어떻게 적응할까?",
                 "로컬 화면 검증용 예시 문서입니다.", LocalDate.of(2026, 11, 21),
-                null, "SEBU 로컬 예시", List.of(), null, null, true);
+                null, "SEBU 로컬 예시", List.of(), null, true);
     }
 
     static Result analyze(List<Candidate> candidates) {
@@ -24,6 +24,6 @@ final class NewsPreview {
                 "도시에서 이동하는 로봇은 보행자의 움직임을 알아차려야 합니다.",
                 "좁고 혼잡한 공간에서는 안전하게 길을 찾는 기능이 중요합니다.",
                 "로봇이 사람이 사용하는 공간에 적응하도록 설계하는 접근을 소개합니다."
-        ), List.of("로봇", "보행 공간", "이동 계획"), matches), "local-preview", 0, 0, 0);
+        ), List.of("로봇", "보행 공간", "이동 계획"), matches, null), "local-preview", 0, 0, 0);
     }
 }

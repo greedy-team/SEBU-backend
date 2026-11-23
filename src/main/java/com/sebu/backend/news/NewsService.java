@@ -55,14 +55,14 @@ class NewsService {
             var candidates = repository.candidates();
             var paragraphs = NewsSource.paragraphsOf(source.body());
             Result result = preview ? NewsPreview.analyze(candidates)
-                    : claude.analyze(source.title(), paragraphs, candidates);
+                    : claude.analyze(source.title(), paragraphs, candidates, true);
             stage = "VALIDATION";
             result = validatedResult(result, candidates, paragraphs.size(), preview);
             stage = "STORAGE";
             Instant publishedAt = catalogPublishedAt != null && normalized.equals(source.originalUrl())
                     ? catalogPublishedAt : source.publishedAt();
             repository.complete(claim, source, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                    publishedAt);
+                    publishedAt, NewsIllustration.render(result.analysis().illustration()));
             return new Imported(claim.id(), source.originalUrl(), false);
         } catch (NewsFailure failure) {
             repository.fail(claim, stage, failure.code);
@@ -80,15 +80,11 @@ class NewsService {
         try {
             var candidates = repository.candidates();
             var paragraphs = NewsSource.paragraphsOf(article.body());
-            var raw = claude.analyze(article.title(), paragraphs, candidates);
+            var raw = claude.analyze(article.title(), paragraphs, candidates, false);
             var result = validatedResult(raw, candidates, paragraphs.size(), false);
             repository.completeReanalysis(claim, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
         } catch (RuntimeException failure) {
-            try {
-                repository.releaseReanalysis(claim);
-            } catch (RuntimeException releaseFailure) {
-                failure.addSuppressed(releaseFailure);
-            }
+            releaseClaim(claim, failure);
             throw failure;
         }
         return detail(articleId);
@@ -134,7 +130,7 @@ class NewsService {
             fields.add(new FieldMatch(match.id(), match.fieldName(), bounded(match.reason(), 350),
                     match.evidenceParagraph()));
         }
-        return new Analysis(summary, List.copyOf(keywords.values()), fields);
+        return new Analysis(summary, List.copyOf(keywords.values()), fields, value.illustration());
     }
 
     private String bounded(String value, int maxLength) {
@@ -158,6 +154,32 @@ class NewsService {
 
     Detail detail(long id) {
         return repository.detail(id).orElseThrow(NewsService::missingArticle);
+    }
+
+    Optional<String> illustration(long id) {
+        return repository.illustration(id);
+    }
+
+    void generateIllustration(long id) {
+        if (repository.illustration(id).isPresent()) return;
+        var topic = repository.illustrationTopic(id).orElseThrow(NewsService::missingArticle);
+        var claim = repository.claimIllustration(id);
+        try {
+            String svg = NewsIllustration.render(claude.illustrate(topic.title(), topic.keywords()));
+            if (svg == null) throw NewsFailure.invalidAnalysis("기사 일러스트를 구성하지 못했습니다.");
+            repository.completeIllustration(claim, svg);
+        } catch (RuntimeException failure) {
+            releaseClaim(claim, failure);
+            throw failure;
+        }
+    }
+
+    private void releaseClaim(NewsRepository.Claim claim, RuntimeException failure) {
+        try {
+            repository.releaseReanalysis(claim);
+        } catch (RuntimeException releaseFailure) {
+            failure.addSuppressed(releaseFailure);
+        }
     }
 
     private static NewsFailure missingArticle() {

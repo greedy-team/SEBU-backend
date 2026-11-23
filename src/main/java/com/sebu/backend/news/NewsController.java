@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/v1/news/articles")
@@ -78,6 +79,25 @@ class NewsController {
     ApiResponse<Detail> detail(@PathVariable long articleId) {
         if (articleId <= 0) throw invalidInput();
         return ApiResponse.success(news.detail(articleId));
+    }
+
+    @Operation(summary = "기존 기사에 일러스트 생성")
+    @PostMapping("/{articleId}/illustration")
+    ResponseEntity<Void> generateIllustration(@PathVariable long articleId) {
+        if (articleId <= 0) throw invalidInput();
+        news.generateIllustration(articleId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @Operation(summary = "저장된 기사 SVG 일러스트 조회")
+    @GetMapping(path = "/{articleId}/illustration.svg", produces = "image/svg+xml")
+    ResponseEntity<byte[]> illustration(@PathVariable long articleId) {
+        if (articleId <= 0) throw invalidInput();
+        return news.illustration(articleId).map(svg -> ResponseEntity.ok()
+                        .contentType(MediaType.parseMediaType("image/svg+xml"))
+                        .header("Content-Security-Policy", "default-src 'none'; sandbox")
+                        .body(svg.getBytes(StandardCharsets.UTF_8)))
+                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @ExceptionHandler(NewsFailure.class)

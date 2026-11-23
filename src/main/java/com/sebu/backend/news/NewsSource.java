@@ -1,6 +1,5 @@
 package com.sebu.backend.news;
 
-import com.sebu.backend.news.NewsModels.Image;
 import com.sebu.backend.news.NewsModels.Source;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -114,7 +113,7 @@ class NewsSource {
         if (title.length() > 500) throw extraction();
         var published = publicationTime(document);
         return new Source(url, title, body, date(article, published), published == null ? null : published.toInstant(),
-                "360info", authors, LICENSE, image(article), false);
+                "360info", authors, LICENSE, false);
     }
 
     private LocalDate date(Element article, OffsetDateTime published) {
@@ -136,26 +135,6 @@ class NewsSource {
             } catch (DateTimeParseException ignored) { /* The displayed date can still be used. */ }
         }
         return null;
-    }
-
-    private Image image(Element article) {
-        Element caption = article.selectFirst(".feat-image .caption, figure figcaption");
-        Element image = article.selectFirst(".feat-image img[src], figure img[src]");
-        if (image == null || caption == null || caption.text().isBlank()) return null;
-        String credit = caption.text();
-        String normalized = credit.toLowerCase(Locale.ROOT);
-        if (normalized.matches(".*(?:by-nc|by-nd|by-sa|noncommercial|no derivatives|all rights reserved).*")) return null;
-        boolean licensed = caption.select("a[href]").stream().anyMatch(link -> LICENSE.equals(link.absUrl("href")))
-                || normalized.matches(".*\\bcc[ -]+by[ -]+4\\.0\\b.*");
-        if (!licensed) return null;
-        try {
-            URI url = URI.create(image.absUrl("src"));
-            if (!"https".equals(url.getScheme()) || url.getUserInfo() != null || url.getPort() != -1
-                    || !("360info.org".equals(url.getHost()) || "www.360info.org".equals(url.getHost()))) return null;
-            return new Image(url.toString(), credit, LICENSE);
-        } catch (IllegalArgumentException exception) {
-            return null;
-        }
     }
 
     private static NewsFailure upstream() {
