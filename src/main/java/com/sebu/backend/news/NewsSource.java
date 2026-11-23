@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Locale;
 
 @Component
@@ -25,7 +26,7 @@ import java.util.Locale;
 @ConditionalOnProperty(name = "app.news.enabled", havingValue = "true")
 class NewsSource {
     static final String PREVIEW_URL = "https://360info.org/sebu-local-preview/";
-    private static final String LICENSE = "https://creativecommons.org/licenses/by/4.0/";
+    static final String LICENSE = "https://creativecommons.org/licenses/by/4.0/";
     private static final int MAX_HTML_BYTES = 2_000_000;
     private static final int MAX_BODY_CHARS = 35_000;
     private static final DateTimeFormatter DISPLAY_DATE = DateTimeFormatter.ofPattern("MMMM d, uuuu", Locale.ENGLISH);
@@ -51,6 +52,10 @@ class NewsSource {
 
     static String canonicalUrl(URI validated) {
         return "https://360info.org" + validated.getPath().replaceFirst("/?$", "/");
+    }
+
+    static List<String> paragraphsOf(String body) {
+        return body == null ? List.of() : body.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
     }
 
     Source fetch(URI initial) {

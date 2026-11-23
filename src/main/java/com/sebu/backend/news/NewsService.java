@@ -53,7 +53,7 @@ class NewsService {
         String stage = "CLAUDE";
         try {
             var candidates = repository.candidates();
-            var paragraphs = paragraphsOf(source.body());
+            var paragraphs = NewsSource.paragraphsOf(source.body());
             Result result = preview ? NewsPreview.analyze(candidates)
                     : claude.analyze(source.title(), paragraphs, candidates);
             stage = "VALIDATION";
@@ -79,7 +79,7 @@ class NewsService {
         var claim = repository.claimReanalysis(articleId);
         try {
             var candidates = repository.candidates();
-            var paragraphs = paragraphsOf(article.body());
+            var paragraphs = NewsSource.paragraphsOf(article.body());
             var raw = claude.analyze(article.title(), paragraphs, candidates);
             var result = validatedResult(raw, candidates, paragraphs.size(), false);
             repository.completeReanalysis(claim, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
@@ -92,10 +92,6 @@ class NewsService {
             throw failure;
         }
         return detail(articleId);
-    }
-
-    private List<String> paragraphsOf(String body) {
-        return body.lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
     }
 
     private Result validatedResult(Result result, List<Candidate> candidates, int paragraphCount, boolean preview) {

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.laboratory.repository.LaboratoryResearchFieldRepository;
 import com.sebu.backend.news.NewsModels.Analysis;
 import com.sebu.backend.news.NewsModels.Card;
+import com.sebu.backend.news.NewsModels.FieldMatch;
+import com.sebu.backend.news.NewsModels.RecommendationEvidence;
 import com.sebu.backend.news.NewsModels.Result;
 import com.sebu.backend.news.NewsModels.RelatedField;
 import com.sebu.backend.news.NewsModels.Source;
@@ -69,6 +71,45 @@ class NewsPersistenceMySqlTest {
                 .query(LocalDateTime.class).single()).isEqualTo(LocalDateTime.of(2026, 11, 20, 7, 0));
         assertThat(jdbc.sql("SELECT published_at_utc IS NULL FROM news_article WHERE original_title = 'legacy-first'")
                 .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void attachesEvidenceOnlyToTheLabsWithTheMatchedField() {
+        var repository = repository();
+        var labIds = jdbc.sql("SELECT id FROM laboratory WHERE deleted_at IS NULL ORDER BY id LIMIT 2")
+                .query(Long.class).list();
+        long firstLab = labIds.get(0);
+        long secondLab = labIds.get(1);
+        long backedField = insertField("evidence-backed");
+        long legacyField = insertField("evidence-legacy");
+        long invalidField = insertField("evidence-invalid");
+        jdbc.sql("INSERT INTO laboratory_research_field (laboratory_id, research_field_id) VALUES (?, ?), (?, ?), (?, ?)")
+                .params(firstLab, backedField, firstLab, legacyField, secondLab, invalidField).update();
+
+        var source = new Source("https://360info.org/evidence-test/", "Evidence Test",
+                "Opening paragraph.\n\n  Matching passage from the article.  ",
+                DAY, null, "360info", List.of(), NewsSource.LICENSE, null, false);
+        var claim = repository.claim(source);
+        var fields = List.of(new FieldMatch(backedField, "evidence-backed", "분야 추천 근거", 2),
+                new FieldMatch(invalidField, "evidence-invalid", "저장된 문단이 범위를 벗어남", 30),
+                new FieldMatch(legacyField, "evidence-legacy", "이전 분석의 추천 이유", 0));
+        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), fields), "test", 0, 0, 0);
+        repository.complete(claim, source, result, 0, null);
+
+        var evidence = repository.detail(claim.id()).orElseThrow().recommendationEvidence();
+        assertThat(evidence).containsOnlyKeys(firstLab, secondLab);
+        assertThat(evidence.get(firstLab)).containsExactly(
+                new RecommendationEvidence(backedField, "evidence-backed", "분야 추천 근거", 2,
+                        "Matching passage from the article."),
+                new RecommendationEvidence(legacyField, "evidence-legacy", "이전 분석의 추천 이유", null, null));
+        assertThat(evidence.get(secondLab)).containsExactly(
+                new RecommendationEvidence(invalidField, "evidence-invalid", "저장된 문단이 범위를 벗어남", null, null));
+
+        jdbc.sql("UPDATE news_article SET license_url = NULL WHERE id = ?").param(claim.id()).update();
+        var withoutLicense = repository.detail(claim.id()).orElseThrow().recommendationEvidence();
+        assertThat(withoutLicense.get(firstLab)).containsExactly(
+                new RecommendationEvidence(backedField, "evidence-backed", "분야 추천 근거", null, null),
+                new RecommendationEvidence(legacyField, "evidence-legacy", "이전 분석의 추천 이유", null, null));
     }
 
     @Test

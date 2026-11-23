@@ -49,6 +49,7 @@ class NewsRepository {
 
     record Claim(long id, String token, boolean existing) {}
     record ReanalysisText(String title, String body) {}
+    private record SavedDetail(Detail article, String body) {}
 
     private final JdbcClient jdbc;
     private final ObjectMapper json;
@@ -192,12 +193,10 @@ class NewsRepository {
     private void saveFieldLinks(long articleId, List<FieldMatch> fieldMatches) {
         int position = 0;
         for (var match : fieldMatches) {
-            String reason = match.evidenceParagraph() == 0 ? match.reason()
-                    : match.reason() + " [원문 문단: " + match.evidenceParagraph() + "]";
             jdbc.sql("""
                     INSERT INTO news_article_research_field (article_id, research_field_id, position_no, reason)
                     VALUES (?, ?, ?, ?)
-                    """).params(articleId, match.id(), ++position, reason).update();
+                    """).params(articleId, match.id(), ++position, NewsRecommendationEvidence.store(match)).update();
         }
         jdbc.sql("""
                 INSERT INTO news_article_category (article_id, category_code)
@@ -238,21 +237,48 @@ class NewsRepository {
         return jdbc.sql("""
                 SELECT * FROM news_article WHERE id = ? AND status = 'READY' AND (preview = FALSE OR ? = TRUE)
                 """).params(id, settings.previewEnabled()).query(this::mapDetail).optional()
-                .map(saved -> new Detail(saved.id(), saved.title(), saved.originalTitle(), saved.publishedDate(),
-                        saved.sourceName(), saved.originalUrl(), saved.authors(), saved.licenseUrl(), saved.image(),
-                        saved.summary(), saved.keywords(), saved.excerpt(),
-                        fields(List.of(id)).stream().map(ArticleField::field).toList(), relatedLabs(id),
-                        categories(List.of(id)).getOrDefault(id, List.of())));
+                .map(saved -> {
+                    var article = saved.article();
+                    var labs = relatedLabs(id);
+                    return new Detail(article.id(), article.title(), article.originalTitle(), article.publishedDate(),
+                            article.sourceName(), article.originalUrl(), article.authors(), article.licenseUrl(),
+                            article.image(), article.summary(), article.keywords(), article.excerpt(),
+                            fields(List.of(id)).stream().map(ArticleField::field).toList(), labs,
+                            categories(List.of(id)).getOrDefault(id, List.of()),
+                            recommendationEvidence(id, labs, NewsSource.paragraphsOf(saved.body())));
+                });
     }
 
-    private Detail mapDetail(ResultSet row, int index) throws SQLException {
+    private SavedDetail mapDetail(ResultSet row, int index) throws SQLException {
         long id = row.getLong("id");
         String title = row.getString("original_title");
         var summary = strings(row.getString("summary_json"));
-        return new Detail(id, title, title, row.getObject("published_date", LocalDate.class),
+        var article = new Detail(id, title, title, row.getObject("published_date", LocalDate.class),
                 row.getString("source_name"), row.getString("original_url"), strings(row.getString("authors_json")),
                 row.getString("license_url"), image(row), summary, strings(row.getString("keywords_json")),
-                summary.getFirst(), List.of(), List.of(), List.of());
+                summary.getFirst(), List.of(), List.of(), List.of(), Map.of());
+        boolean canQuote = !row.getBoolean("preview") && NewsSource.LICENSE.equals(article.licenseUrl());
+        return new SavedDetail(article, canQuote ? row.getString("body") : null);
+    }
+
+    private Map<Long, List<RecommendationEvidence>> recommendationEvidence(long articleId, List<RelatedLab> labs,
+                                                                           List<String> paragraphs) {
+        if (labs.isEmpty()) return Map.of();
+        var result = new LinkedHashMap<Long, List<RecommendationEvidence>>();
+        jdbc.sql("""
+                SELECT lf.laboratory_id, rf.id AS field_id, rf.name, af.reason
+                FROM news_article_research_field af
+                JOIN research_field rf ON rf.id = af.research_field_id
+                JOIN laboratory_research_field lf ON lf.research_field_id = af.research_field_id
+                WHERE af.article_id = :articleId AND lf.laboratory_id IN (:labIds)
+                ORDER BY lf.laboratory_id, af.position_no
+                """).param("articleId", articleId).param("labIds", labs.stream().map(RelatedLab::id).toList())
+                .query(row -> {
+                    var evidence = NewsRecommendationEvidence.read(row.getLong("field_id"), row.getString("name"),
+                            row.getString("reason"), paragraphs);
+                    result.computeIfAbsent(row.getLong("laboratory_id"), ignored -> new ArrayList<>()).add(evidence);
+                });
+        return result;
     }
 
     private Image image(ResultSet row) throws SQLException {
