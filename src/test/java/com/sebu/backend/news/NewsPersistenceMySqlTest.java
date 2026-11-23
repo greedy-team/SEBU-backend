@@ -65,12 +65,32 @@ class NewsPersistenceMySqlTest {
         long older = publish(repository, "older", "2026-11-20T03:00:00Z");
 
         assertThat(older).isGreaterThan(newer);
-        assertThat(repository.ready(null, null, 0, 20)).extracting(Card::title)
+        assertThat(repository.ready(null, null, null, 0, 20)).extracting(Card::title)
                 .containsSubsequence("newer", "older", "legacy-second", "legacy-first");
         assertThat(jdbc.sql("SELECT published_at_utc FROM news_article WHERE id = ?").param(newer)
                 .query(LocalDateTime.class).single()).isEqualTo(LocalDateTime.of(2026, 11, 20, 7, 0));
         assertThat(jdbc.sql("SELECT published_at_utc IS NULL FROM news_article WHERE original_title = 'legacy-first'")
                 .query(Boolean.class).single()).isTrue();
+    }
+
+    @Test
+    void searchesTitlesAndSavedKeywordsBeforePaginatingWithinCategory() {
+        var repository = repository();
+        long titleMatch = publish(repository, "SearchProbe TITLE", "2026-11-20T08:00:00Z");
+        long keywordMatch = publish(repository, "keyword-only", "2026-11-20T07:00:00Z");
+        long anotherCategory = publish(repository, "SearchProbe elsewhere", "2026-11-20T06:00:00Z");
+        jdbc.sql("UPDATE news_article SET keywords_json = JSON_ARRAY('SearchProbe', '정밀도 95%_') WHERE id = ?")
+                .param(keywordMatch).update();
+        jdbc.sql("INSERT INTO news_article_category VALUES (?, 'ROBOTICS'), (?, 'ROBOTICS'), (?, 'AI_DATA')")
+                .params(titleMatch, keywordMatch, anotherCategory).update();
+
+        assertThat(repository.ready("ROBOTICS", null, "searchprobe", 0, 1)).extracting(Card::id)
+                .containsExactly(titleMatch);
+        assertThat(repository.ready("ROBOTICS", null, "searchprobe", 1, 1)).extracting(Card::id)
+                .containsExactly(keywordMatch);
+        assertThat(repository.countReady("ROBOTICS", null, "searchprobe")).isEqualTo(2);
+        assertThat(repository.ready(null, null, "%_", 0, 20)).extracting(Card::id).containsExactly(keywordMatch);
+        assertThat(repository.countReady(null, keywordMatch, "정밀도")).isZero();
     }
 
     @Test

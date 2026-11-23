@@ -56,18 +56,21 @@ class NewsController {
         return ApiResponse.success(comparison.compare(articleId));
     }
 
-    @Operation(summary = "저장된 뉴스 기사 목록")
+    @Operation(summary = "저장된 뉴스 기사 목록", description = "q를 입력하면 기사 제목과 키워드를 검색합니다.")
     @GetMapping
     ApiResponse<NewsService.Page> list(@RequestParam(required = false) String category,
                                       @RequestParam(required = false) Long excludeArticleId,
+                                      @RequestParam(required = false) String q,
                                       @RequestParam(defaultValue = "0") int page,
                                       @RequestParam(defaultValue = "20") int size) {
+        String keyword = q == null || q.isBlank() ? null : q.strip();
         if (page < 0 || size < 1 || size > 50 || (excludeArticleId != null && excludeArticleId <= 0)
+                || (keyword != null && keyword.length() > 100)
                 || (category != null && !java.util.Set.of(
                 "AI_DATA", "ROBOTICS", "BIO_HEALTH", "COMMUNICATION_SYSTEMS").contains(category))) {
             throw invalidInput();
         }
-        return ApiResponse.success(news.list(category, excludeArticleId, page, size));
+        return ApiResponse.success(news.list(category, excludeArticleId, keyword, page, size));
     }
 
     @Operation(summary = "저장된 기사 요약과 연결 연구실")

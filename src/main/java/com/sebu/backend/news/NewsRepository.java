@@ -34,6 +34,12 @@ class NewsRepository {
                 AND (:category IS NULL OR EXISTS (
                     SELECT 1 FROM news_article_category c WHERE c.article_id = a.id AND c.category_code = :category
                 ))
+                AND (:keyword IS NULL OR LOCATE(LOWER(:keyword), LOWER(a.original_title)) > 0 OR EXISTS (
+                    SELECT 1 FROM JSON_TABLE(COALESCE(a.keywords_json, '[]'), '$[*]' COLUMNS (
+                        keyword_text VARCHAR(100) PATH '$'
+                    )) AS keywords
+                    WHERE LOCATE(LOWER(:keyword), LOWER(keywords.keyword_text)) > 0
+                ))
             """;
     private static final String RELATED_LABS = """
             WITH ranked_fields AS (%s)
@@ -208,10 +214,10 @@ class NewsRepository {
                 """).param(articleId).update();
     }
 
-    List<Card> ready(String category, Long excludeArticleId, int page, int size) {
+    List<Card> ready(String category, Long excludeArticleId, String keyword, int page, int size) {
         var cards = visible("SELECT a.id, a.original_title, a.published_date, a.source_name, a.image_json, a.summary_json ",
                 " ORDER BY COALESCE(a.published_at_utc, CAST(a.published_date AS DATETIME)) DESC, a.id DESC"
-                        + " LIMIT :size OFFSET :offset", category, excludeArticleId)
+                        + " LIMIT :size OFFSET :offset", category, excludeArticleId, keyword)
                 .param("size", size).param("offset", (long) page * size).query((row, index) ->
                         new Card(row.getLong("id"), row.getString("original_title"),
                                 row.getObject("published_date", LocalDate.class), row.getString("source_name"), image(row),
@@ -221,15 +227,17 @@ class NewsRepository {
                 card.image(), card.excerpt(), List.of(), categoryCodes.getOrDefault(card.id(), List.of()))).toList();
     }
 
-    long countReady(String category, Long excludeArticleId) {
-        return visible("SELECT COUNT(*) ", "", category, excludeArticleId).query(Long.class).single();
+    long countReady(String category, Long excludeArticleId, String keyword) {
+        return visible("SELECT COUNT(*) ", "", category, excludeArticleId, keyword).query(Long.class).single();
     }
 
-    private JdbcClient.StatementSpec visible(String select, String suffix, String category, Long excludeArticleId) {
+    private JdbcClient.StatementSpec visible(String select, String suffix, String category, Long excludeArticleId,
+                                             String keyword) {
         return jdbc.sql(select + VISIBLE_ARTICLES + suffix)
                 .param("previewEnabled", settings.previewEnabled())
                 .param("excluded", excludeArticleId, java.sql.Types.BIGINT)
-                .param("category", category, java.sql.Types.VARCHAR);
+                .param("category", category, java.sql.Types.VARCHAR)
+                .param("keyword", keyword, java.sql.Types.VARCHAR);
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

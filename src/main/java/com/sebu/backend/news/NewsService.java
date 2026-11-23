@@ -144,15 +144,15 @@ class NewsService {
 
     record Page(List<Card> items, long totalElements, int page, int size, boolean hasNext) {}
 
-    Page list(String category, Long excludeArticleId, int page, int size) {
-        var articles = repository.ready(category, excludeArticleId, page, size);
+    Page list(String category, Long excludeArticleId, String keyword, int page, int size) {
+        var articles = repository.ready(category, excludeArticleId, keyword, page, size);
         var fields = repository.fields(articles.stream().map(Card::id).toList()).stream()
                 .collect(Collectors.groupingBy(NewsRepository.ArticleField::articleId,
                         Collectors.mapping(NewsRepository.ArticleField::field, Collectors.toList())));
         var items = articles.stream().map(article -> new Card(article.id(), article.title(), article.publishedDate(),
                 article.sourceName(), article.image(), article.excerpt(),
                 fields.getOrDefault(article.id(), List.of()), article.categoryCodes())).toList();
-        long total = repository.countReady(category, excludeArticleId);
+        long total = repository.countReady(category, excludeArticleId, keyword);
         return new Page(items, total, page, size, ((long) page + 1) * size < total);
     }
 
