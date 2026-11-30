@@ -191,6 +191,22 @@ class LaboratoryRecommendationMySqlTest {
         assertThat(service.current(userId).recommendation()).isNull();
     }
 
+    @Test
+    void displaysBothCompensationRatingsAndCitesBothReviewsWhenExperiencesDiffer() {
+        long userId = user();
+        long lab = laboratory(0);
+        long first = review(lab);
+        long second = review(lab);
+        jdbc.update("UPDATE laboratory_review SET compensation='NONE' WHERE id=?", second);
+        savePreference(userId, CHOICE);
+        when(claude.select(any(), anyList())).thenReturn(answer(lab, first));
+
+        var result = service.generate(userId, 1);
+        assertThat(result.reviewSummary().get(2)).contains("‘없음’ 1건", "‘소액’ 1건");
+        assertThat(result.summaryEvidence().get(2).reviewIds()).containsExactly(first, second);
+        assertThat(service.current(userId).recommendation()).isEqualTo(result);
+    }
+
     private void savePreference(long id, Selection selection) {
         transactions.executeWithoutResult(status -> preferences.put(id, selection));
     }

@@ -4,7 +4,11 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.validation.constraints.NotNull;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.stream.Collectors;
+import com.sebu.backend.laboratoryreview.domain.Compensation;
 
 public final class LaboratoryRecommendationModels {
     private LaboratoryRecommendationModels() {}
@@ -30,7 +34,26 @@ public final class LaboratoryRecommendationModels {
     public record ReviewSnapshot(LaboratoryCandidateSelector.Review review, LocalDateTime updatedAt, String content) {}
 
     public record ModelAnswer(Long laboratoryId, List<String> reviewSummary,
-                              List<Evidence> summaryEvidence, String recommendationReason) {}
+                              List<Evidence> summaryEvidence, String recommendationReason) {
+        ModelAnswer withObservedCompensation(List<ReviewSnapshot> snapshots) {
+            var counts = new EnumMap<Compensation, Integer>(Compensation.class);
+            for (ReviewSnapshot snapshot : snapshots) counts.merge(snapshot.review().compensation(), 1, Integer::sum);
+            if (counts.size() <= 1) return this;
+            String distribution = counts.entrySet().stream().map(entry -> {
+                String label = switch (entry.getKey()) {
+                    case NONE -> "없음";
+                    case SMALL_AMOUNT -> "소액";
+                    case SUFFICIENT -> "충분";
+                };
+                return "‘" + label + "’ " + entry.getValue() + "건";
+            }).collect(Collectors.joining(", "));
+            var summary = new ArrayList<>(reviewSummary);
+            summary.set(2, "인건비에 대한 평가는 " + distribution + "으로 나뉘었습니다.");
+            var ids = snapshots.stream().map(s -> s.review().id()).sorted().toList();
+            var evidence = summaryEvidence.stream().map(e -> e.sentenceIndex() == 2 ? new Evidence(2, ids) : e).toList();
+            return new ModelAnswer(laboratoryId, List.copyOf(summary), evidence, recommendationReason);
+        }
+    }
 
     public record Recommendation(Status status, long preferenceVersion, OffsetDateTime generatedAt,
                                  Laboratory laboratory, List<String> reviewSummary, List<Evidence> summaryEvidence,

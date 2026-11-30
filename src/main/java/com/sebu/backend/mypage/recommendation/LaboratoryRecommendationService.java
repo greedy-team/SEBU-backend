@@ -156,6 +156,7 @@ public class LaboratoryRecommendationService {
         } else {
             Laboratory laboratory = repository.laboratory(choice.laboratoryId());
             if (laboratory == null) throw LaboratoryRecommendationFailure.reviewChanged();
+            answer = answer.withObservedCompensation(selected);
             recommendation = new Recommendation(Status.READY, version, now, laboratory,
                     answer.reviewSummary().stream().map(String::strip).toList(),
                     answer.summaryEvidence().stream().sorted(Comparator.comparingInt(Evidence::sentenceIndex)).toList(),
