@@ -55,14 +55,17 @@ class NewsService {
             var candidates = repository.candidates();
             var paragraphs = NewsSource.paragraphsOf(source.body());
             Result result = preview ? NewsPreview.analyze(candidates)
-                    : claude.analyze(source.title(), paragraphs, candidates, true);
+                    : claude.analyze(source.title(), paragraphs, candidates);
             stage = "VALIDATION";
             result = validatedResult(result, candidates, paragraphs.size(), preview);
+            stage = "ILLUSTRATION";
+            var image = preview ? null : claude.illustrate(source.title(), result.analysis().keywords());
+            if (image != null) result = withIllustrationUsage(result, image);
             stage = "STORAGE";
             Instant publishedAt = catalogPublishedAt != null && normalized.equals(source.originalUrl())
                     ? catalogPublishedAt : source.publishedAt();
             repository.complete(claim, source, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                    publishedAt, NewsIllustration.render(result.analysis().illustration()));
+                    publishedAt, image == null ? null : image.svg());
             return new Imported(claim.id(), source.originalUrl(), false);
         } catch (NewsFailure failure) {
             repository.fail(claim, stage, failure.code);
@@ -80,14 +83,21 @@ class NewsService {
         try {
             var candidates = repository.candidates();
             var paragraphs = NewsSource.paragraphsOf(article.body());
-            var raw = claude.analyze(article.title(), paragraphs, candidates, false);
+            var raw = claude.analyze(article.title(), paragraphs, candidates);
             var result = validatedResult(raw, candidates, paragraphs.size(), false);
-            repository.completeReanalysis(claim, result, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+            var image = claude.illustrate(article.title(), result.analysis().keywords());
+            repository.completeReanalysis(claim, withIllustrationUsage(result, image),
+                    TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started), image.svg());
         } catch (RuntimeException failure) {
             releaseClaim(claim, failure);
             throw failure;
         }
         return detail(articleId);
+    }
+
+    private Result withIllustrationUsage(Result result, ClaudeNewsClient.Illustration image) {
+        return new Result(result.analysis(), result.model(), result.elapsedMs() + image.elapsedMs(),
+                result.inputTokens() + image.inputTokens(), result.outputTokens() + image.outputTokens());
     }
 
     private Result validatedResult(Result result, List<Candidate> candidates, int paragraphCount, boolean preview) {
@@ -130,7 +140,7 @@ class NewsService {
             fields.add(new FieldMatch(match.id(), match.fieldName(), bounded(match.reason(), 350),
                     match.evidenceParagraph()));
         }
-        return new Analysis(summary, List.copyOf(keywords.values()), fields, value.illustration());
+        return new Analysis(summary, List.copyOf(keywords.values()), fields);
     }
 
     private String bounded(String value, int maxLength) {
@@ -160,14 +170,18 @@ class NewsService {
         return repository.illustration(id);
     }
 
-    void generateIllustration(long id) {
-        if (repository.illustration(id).isPresent()) return;
-        var topic = repository.illustrationTopic(id).orElseThrow(NewsService::missingArticle);
-        var claim = repository.claimIllustration(id);
+    void generateIllustration(long id, boolean regenerate) {
+        if (!regenerate && repository.illustration(id).isPresent()) return;
+        NewsRepository.Claim claim;
         try {
-            String svg = NewsIllustration.render(claude.illustrate(topic.title(), topic.keywords()));
-            if (svg == null) throw NewsFailure.invalidAnalysis("기사 일러스트를 구성하지 못했습니다.");
-            repository.completeIllustration(claim, svg);
+            claim = regenerate ? repository.claimReanalysis(id) : repository.claimIllustration(id);
+        } catch (NewsFailure failure) {
+            if (repository.illustrationTopic(id).isEmpty()) throw missingArticle();
+            throw failure;
+        }
+        try {
+            var topic = repository.illustrationTopic(id).orElseThrow(NewsService::missingArticle);
+            repository.completeIllustration(claim, claude.illustrate(topic.title(), topic.keywords()).svg());
         } catch (RuntimeException failure) {
             releaseClaim(claim, failure);
             throw failure;

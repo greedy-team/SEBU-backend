@@ -198,7 +198,7 @@ class NewsRepository {
     void completeIllustration(Claim claim, String svg) {
         int updated = jdbc.sql("""
                 UPDATE news_article SET illustration_svg = ?, attempt_token = NULL, updated_at = ?
-                WHERE id = ? AND status = 'READY' AND preview = FALSE AND attempt_token = ? AND illustration_svg IS NULL
+                WHERE id = ? AND status = 'READY' AND preview = FALSE AND attempt_token = ?
                 """).params(svg, Timestamp.from(Instant.now()), claim.id(), claim.token()).update();
         if (updated != 1) throw analysisConflict();
     }
@@ -211,15 +211,15 @@ class NewsRepository {
     }
 
     @Transactional
-    public void completeReanalysis(Claim claim, Result result, long processingMs) {
+    public void completeReanalysis(Claim claim, Result result, long processingMs, String svg) {
         int updated = jdbc.sql("""
                 UPDATE news_article SET attempt_token = NULL, updated_at = ?,
                     summary_json = ?, keywords_json = ?, model_id = ?, claude_elapsed_ms = ?,
-                    input_tokens = ?, output_tokens = ?, processing_ms = ?
+                    input_tokens = ?, output_tokens = ?, processing_ms = ?, illustration_svg = ?
                 WHERE id = ? AND status = 'READY' AND preview = FALSE AND attempt_token = ?
                 """).params(Timestamp.from(Instant.now()), write(result.analysis().summary()),
                 write(result.analysis().keywords()), result.model(), result.elapsedMs(), result.inputTokens(),
-                result.outputTokens(), processingMs, claim.id(), claim.token()).update();
+                result.outputTokens(), processingMs, svg, claim.id(), claim.token()).update();
         if (updated != 1) throw analysisConflict();
         jdbc.sql("DELETE FROM news_article_category WHERE article_id = ?").param(claim.id()).update();
         jdbc.sql("DELETE FROM news_article_research_field WHERE article_id = ?").param(claim.id()).update();

@@ -141,7 +141,7 @@ class NewsPersistenceMySqlTest {
         var fields = List.of(new FieldMatch(backedField, "evidence-backed", "분야 추천 근거", 2),
                 new FieldMatch(invalidField, "evidence-invalid", "저장된 문단이 범위를 벗어남", 30),
                 new FieldMatch(legacyField, "evidence-legacy", "이전 분석의 추천 이유", 0));
-        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), fields, null), "test", 0, 0, 0);
+        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), fields), "test", 0, 0, 0);
         repository.complete(claim, source, result, 0, null, null);
 
         var evidence = repository.detail(claim.id()).orElseThrow().recommendationEvidence();
@@ -229,7 +229,7 @@ class NewsPersistenceMySqlTest {
         var source = new Source("https://360info.org/" + title + "/", title, "Test article body.", DAY, instant,
                 "360info", List.of(), null, false);
         var claim = repository.claim(source);
-        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), List.of(), null), "test", 0, 0, 0);
+        var result = new Result(new Analysis(List.of("요약입니다."), List.of("테스트"), List.of()), "test", 0, 0, 0);
         repository.complete(claim, source, result, 0, instant, null);
         return claim.id();
     }

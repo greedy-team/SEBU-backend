@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["visualKeyword", "illustration"],
+  "properties": {
+    "visualKeyword": { "type": "string" },
+    "illustration": {
+      "type": ["array", "null"],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "color", "x", "y", "w", "h"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["roundRect", "ellipse", "arc", "line"] },
+          "color": { "type": "string", "enum": ["blue", "sky", "ice", "ink", "white"] },
+          "x": { "type": "integer" },
+          "y": { "type": "integer" },
+          "w": { "type": "integer" },
+          "h": { "type": "integer" }
+        }
+      }
+    }
+  }
+}

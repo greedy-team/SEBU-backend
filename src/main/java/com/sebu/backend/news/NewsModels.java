@@ -1,7 +1,5 @@
 package com.sebu.backend.news;
 
-import com.fasterxml.jackson.databind.JsonNode;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -13,7 +11,7 @@ final class NewsModels {
     record Image(String url, String type) {}
     record Candidate(long id, String name) {}
     record FieldMatch(long id, String fieldName, String reason, int evidenceParagraph) {}
-    record Analysis(List<String> summary, List<String> keywords, List<FieldMatch> fieldMatches, JsonNode illustration) {}
+    record Analysis(List<String> summary, List<String> keywords, List<FieldMatch> fieldMatches) {}
     record Result(Analysis analysis, String model, long elapsedMs, long inputTokens, long outputTokens) {}
     record RelatedField(long id, String name) {}
     record Department(long id, String name) {}

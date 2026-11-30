@@ -49,14 +49,10 @@ class ClaudeNewsClient {
         this.illustrationPrompt = resource("/news/claude-illustration-prompt.txt");
         try {
             this.schema = json.readTree(resource("/news/claude-output-schema.json"));
+            this.illustrationSchema = json.readTree(resource("/news/claude-illustration-schema.json"));
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
-        var imageOutput = json.createObjectNode();
-        imageOutput.put("type", "object").put("additionalProperties", false);
-        imageOutput.putArray("required").add("illustration");
-        imageOutput.putObject("properties").set("illustration", schema.path("properties").path("illustration"));
-        this.illustrationSchema = imageOutput;
     }
 
     void requireConfigured() {
@@ -66,16 +62,15 @@ class ClaudeNewsClient {
         }
     }
 
-    Result analyze(String originalTitle, List<String> paragraphs, List<Candidate> candidates, boolean includeIllustration) {
+    Result analyze(String originalTitle, List<String> paragraphs, List<Candidate> candidates) {
         var numberedText = new LinkedHashMap<Integer, String>();
         for (int index = 0; index < paragraphs.size(); index++) {
             numberedText.put(index + 1, paragraphs.get(index));
         }
         String catalog = candidates.stream().map(candidate -> candidate.id() + " = " + candidate.name())
                 .collect(Collectors.joining("\n"));
-        var completion = request(prompt + "\n\n" + illustrationPrompt, Map.of("originalTitle", originalTitle,
-                "originalParagraphs", numberedText, "researchFieldCandidates", catalog,
-                "includeIllustration", includeIllustration), schema, includeIllustration ? 2600 : 1400);
+        var completion = request(prompt, Map.of("originalTitle", originalTitle,
+                "originalParagraphs", numberedText, "researchFieldCandidates", catalog), schema, 1800);
         try {
             var analysis = json.readerFor(Analysis.class).with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
@@ -89,15 +84,30 @@ class ClaudeNewsClient {
         }
     }
 
-    JsonNode illustrate(String title, List<String> keywords) {
+    record Illustration(String svg, long elapsedMs, long inputTokens, long outputTokens) {}
+
+    Illustration illustrate(String title, List<String> keywords) {
         var completion = request(illustrationPrompt, Map.of("originalTitle", title, "keywords", keywords),
                 illustrationSchema, 1200);
         try {
-            return json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                    .readTree(completion.text()).path("illustration");
+            var output = json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(completion.text());
+            String svg = renderKeywordIllustration(output, keywords);
+            var usage = completion.message().path("usage");
+            return new Illustration(svg, completion.elapsedMs(), usage.path("input_tokens").asLong(),
+                    usage.path("output_tokens").asLong());
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw NewsFailure.invalidAnalysis();
         }
+    }
+
+    static String renderKeywordIllustration(JsonNode output, List<String> keywords) {
+        if (output == null || !keywords.contains(output.path("visualKeyword").asText(""))) {
+            throw NewsFailure.invalidAnalysis("일러스트의 주제가 기사 키워드와 일치하지 않습니다.");
+        }
+        String svg = NewsIllustration.render(output.path("illustration"));
+        if (svg == null) throw NewsFailure.invalidAnalysis("기사 일러스트를 구성하지 못했습니다.");
+        return svg;
     }
 
     private record Completion(JsonNode message, String text, long elapsedMs) {}

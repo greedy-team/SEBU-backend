@@ -2,11 +2,25 @@ package com.sebu.backend.news;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NewsIllustrationTest {
     private final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void requiresTheVisualSubjectToBeAnArticleKeyword() throws Exception {
+        var drawing = json.readTree("""
+                {"visualKeyword":"망막 스캔","illustration":[
+                  {"kind":"ellipse","color":"blue","x":100,"y":50,"w":180,"h":60}]}
+                """);
+        assertThat(ClaudeNewsClient.renderKeywordIllustration(drawing, List.of("망막 스캔", "딥러닝")))
+                .contains("<ellipse");
+        assertThatThrownBy(() -> ClaudeNewsClient.renderKeywordIllustration(drawing, List.of("군집위성")))
+                .isInstanceOf(NewsFailure.class);
+    }
 
     @Test
     void rendersOnlyApprovedShapesAndColorsOnTheCardCanvas() throws Exception {

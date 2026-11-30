@@ -81,11 +81,11 @@ class NewsController {
         return ApiResponse.success(news.detail(articleId));
     }
 
-    @Operation(summary = "기존 기사에 일러스트 생성")
+    @Operation(summary = "저장된 기사 키워드로 일러스트 생성", description = "regenerate=true이면 기존 그림을 새로 생성해 교체합니다.")
     @PostMapping("/{articleId}/illustration")
-    ResponseEntity<Void> generateIllustration(@PathVariable long articleId) {
+    ResponseEntity<Void> generateIllustration(@PathVariable long articleId, @RequestParam(defaultValue = "false") boolean regenerate) {
         if (articleId <= 0) throw invalidInput();
-        news.generateIllustration(articleId);
+        news.generateIllustration(articleId, regenerate);
         return ResponseEntity.noContent().build();
     }
 
