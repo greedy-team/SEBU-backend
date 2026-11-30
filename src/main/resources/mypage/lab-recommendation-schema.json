@@ -30,17 +30,24 @@
         "type": "object",
         "required": [
           "sentenceIndex",
-          "reviewIds"
+          "supports"
         ],
         "additionalProperties": false,
         "properties": {
           "sentenceIndex": {
             "type": "integer"
           },
-          "reviewIds": {
+          "supports": {
             "type": "array",
             "items": {
-              "type": "integer"
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["reviewId", "field", "value"],
+              "properties": {
+                "reviewId": {"type": "integer"},
+                "field": {"type": "string", "enum": ["content", "researchIntensity", "compensation", "atmosphere", "tags"]},
+                "value": {"type": "string"}
+              }
             }
           }
         }

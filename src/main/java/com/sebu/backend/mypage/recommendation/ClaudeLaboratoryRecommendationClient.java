@@ -30,7 +30,7 @@ import static com.sebu.backend.mypage.recommendation.LaboratoryRecommendationMod
 @Profile("ai-local")
 class ClaudeLaboratoryRecommendationClient {
     private static final MediaType JSON = MediaType.get("application/json");
-    private static final String PROMPT_VERSION = "lab-review-v2";
+    private static final String PROMPT_VERSION = "lab-review-v3";
     private static final int MAX_RESPONSE_BYTES = 65_536;
 
     private final ObjectMapper json;
@@ -62,7 +62,7 @@ class ClaudeLaboratoryRecommendationClient {
         if (apiKey.isBlank() || model.isBlank()) throw LaboratoryRecommendationFailure.unavailable();
         long started = System.nanoTime();
         try {
-            var payload = Map.of("model", model, "max_tokens", 1400, "system", prompt,
+            var payload = Map.of("model", model, "max_tokens", 2400, "system", prompt,
                     "messages", List.of(Map.of("role", "user", "content",
                             json.writeValueAsString(Map.of("preference", selection, "candidates", candidates)))),
                     "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
@@ -85,18 +85,19 @@ class ClaudeLaboratoryRecommendationClient {
                         || !content.get(0).path("text").isTextual()) {
                     throw LaboratoryRecommendationFailure.invalid();
                 }
-                var answer = json.readerFor(ModelAnswer.class)
+                var answer = json.readerFor(GroundedLaboratoryAnswer.class)
                         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                         .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                         .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
                         .with(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                         .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                        .<ModelAnswer>readValue(content.get(0).path("text").textValue());
+                        .<GroundedLaboratoryAnswer>readValue(content.get(0).path("text").textValue());
                 JsonNode usage = message.path("usage");
                 OperationalLog.laboratoryRecommendationModel(message.path("model").asText(model), PROMPT_VERSION,
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
                         usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong());
-                return answer;
+                if (answer == null) throw LaboratoryRecommendationFailure.invalid();
+                return answer.verified(candidates);
             }
         } catch (InterruptedIOException exception) {
             throw LaboratoryRecommendationFailure.timeout();
