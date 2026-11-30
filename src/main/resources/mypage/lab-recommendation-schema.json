@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "laboratoryId",
+    "reviewSummary",
+    "summaryEvidence",
+    "recommendationReason"
+  ],
+  "properties": {
+    "laboratoryId": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewSummary": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summaryEvidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "sentenceIndex",
+          "reviewIds"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "sentenceIndex": {
+            "type": "integer"
+          },
+          "reviewIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    "recommendationReason": {
+      "type": "string"
+    }
+  }
+}

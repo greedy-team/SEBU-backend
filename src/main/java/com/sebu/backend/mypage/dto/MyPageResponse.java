@@ -2,6 +2,8 @@ package com.sebu.backend.mypage.dto;
 
 import com.sebu.backend.community.common.dto.CommunityAuthorResponse;
 import com.sebu.backend.community.post.domain.CommunityPostCategory;
+import com.sebu.backend.mypage.recommendation.LaboratoryPreferenceModels.Preference;
+import com.sebu.backend.mypage.recommendation.LaboratoryRecommendationModels.Recommendation;
 import com.sebu.backend.user.domain.GpaBand;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -12,7 +14,9 @@ public record MyPageResponse(
         Profile profile,
         Summary summary,
         BookmarkedLaboratories bookmarkedLaboratories,
-        BookmarkedPosts bookmarkedPosts
+        BookmarkedPosts bookmarkedPosts,
+        Preference laboratoryPreference,
+        Recommendation laboratoryRecommendation
 ) {
     public record Profile(
             String name,

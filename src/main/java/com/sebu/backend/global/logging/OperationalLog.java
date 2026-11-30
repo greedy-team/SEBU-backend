@@ -75,6 +75,16 @@ public final class OperationalLog {
             Map.of("dependency", "CONTENT_MODERATION", "reason", "UNAVAILABLE"), failure);
     }
 
+    public static void laboratoryRecommendationModel(String model, String promptVersion,
+                                                     long durationMs, long inputTokens, long outputTokens) {
+        String knownModel = model != null && model.matches("claude-[a-zA-Z0-9._-]{1,80}") ? model : "unknown";
+        String knownPrompt = promptVersion != null && promptVersion.matches("lab-review-v[0-9]{1,4}")
+                ? promptVersion : "unknown";
+        emit(Level.INFO, "laboratory_recommendation.model.completed", Map.of(
+                "model", knownModel, "promptVersion", knownPrompt,
+                "durationMs", durationMs, "inputTokens", inputTokens, "outputTokens", outputTokens), null);
+    }
+
     public static String route(HttpServletRequest request) {
         Object pattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
         // 리소스 catch-all, 알 수 없는 경로와 원문 URI는 출력하지 않는다.

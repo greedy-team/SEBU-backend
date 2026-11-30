@@ -17,6 +17,8 @@ import com.sebu.backend.laboratory.repository.LaboratoryResearchFieldProjection;
 import com.sebu.backend.laboratory.repository.LaboratoryResearchFieldRepository;
 import com.sebu.backend.laboratory.repository.LaboratorySummaryProjection;
 import com.sebu.backend.mypage.dto.MyPageResponse;
+import com.sebu.backend.mypage.recommendation.LaboratoryRecommendationModels.MyPageSelection;
+import com.sebu.backend.mypage.recommendation.LaboratoryRecommendationService;
 import com.sebu.backend.user.domain.AppUser;
 import com.sebu.backend.user.exception.UserNotFoundException;
 import com.sebu.backend.user.repository.AppUserRepository;
@@ -27,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 @Service
@@ -43,6 +46,7 @@ public class MyPageService {
     private final CommunityPostLikeRepository communityPostLikeRepository;
     private final CommunityCommentRepository communityCommentRepository;
     private final CommunityAuthorAssembler communityAuthorAssembler;
+    private final Optional<LaboratoryRecommendationService> laboratoryRecommendations;
 
     public MyPageResponse getMyPage(Long userId) {
 
@@ -128,6 +132,8 @@ public class MyPageService {
                 ))
                 .toList();
 
+        MyPageSelection selection = laboratoryRecommendations.map(service -> service.current(userId))
+                .orElseGet(() -> new MyPageSelection(null, null));
         return new MyPageResponse(
                 profile,
                 summary,
@@ -136,7 +142,9 @@ public class MyPageService {
                 ),
                 new MyPageResponse.BookmarkedPosts(
                         bookmarkedPosts
-                )
+                ),
+                selection.preference(),
+                selection.recommendation()
         );
     }
 
