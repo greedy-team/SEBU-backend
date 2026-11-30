@@ -11,6 +11,15 @@ class NewsIllustrationTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void drawsDescendingLinesAndLowerContoursWithinTheirBounds() throws Exception {
+        var shapes = json.readTree("""
+                [{"kind":"arcDown","color":"ink","x":100,"y":50,"w":80,"h":40},
+                 {"kind":"lineDown","color":"blue","x":100,"y":50,"w":80,"h":40}]
+                """);
+        assertThat(NewsIllustration.render(shapes)).contains("M100 50 Q140 90 180 50", "M100 50 L180 90");
+    }
+
+    @Test
     void requiresTheVisualSubjectToBeAnArticleKeyword() throws Exception {
         var drawing = json.readTree("""
                 {"visualKeyword":"망막 스캔","illustration":[

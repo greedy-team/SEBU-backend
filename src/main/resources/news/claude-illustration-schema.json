@@ -11,7 +11,7 @@
         "additionalProperties": false,
         "required": ["kind", "color", "x", "y", "w", "h"],
         "properties": {
-          "kind": { "type": "string", "enum": ["roundRect", "ellipse", "arc", "line"] },
+          "kind": { "type": "string", "enum": ["roundRect", "ellipse", "arc", "arcDown", "line", "lineDown"] },
           "color": { "type": "string", "enum": ["blue", "sky", "ice", "ink", "white"] },
           "x": { "type": "integer" },
           "y": { "type": "integer" },

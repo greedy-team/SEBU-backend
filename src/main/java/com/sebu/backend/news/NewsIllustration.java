@@ -46,9 +46,15 @@ final class NewsIllustration {
             case "arc" -> """
                     <path d="M%d %d Q%d %d %d %d" fill="none" stroke="%s" stroke-width="5" stroke-linecap="round"/>""".formatted(
                     x, y + h, x + w / 2, y, x + w, y + h, color);
+            case "arcDown" -> """
+                    <path d="M%d %d Q%d %d %d %d" fill="none" stroke="%s" stroke-width="5" stroke-linecap="round"/>""".formatted(
+                    x, y, x + w / 2, y + h, x + w, y, color);
             case "line" -> """
                     <path d="M%d %d L%d %d" fill="none" stroke="%s" stroke-width="5" stroke-linecap="round"/>""".formatted(
                     x, y + h, x + w, y, color);
+            case "lineDown" -> """
+                    <path d="M%d %d L%d %d" fill="none" stroke="%s" stroke-width="5" stroke-linecap="round"/>""".formatted(
+                    x, y, x + w, y + h, color);
             default -> null;
         };
     }
