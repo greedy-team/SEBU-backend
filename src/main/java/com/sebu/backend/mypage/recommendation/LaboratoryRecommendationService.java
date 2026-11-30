@@ -113,7 +113,8 @@ public class LaboratoryRecommendationService {
                 .orElseThrow(LaboratoryRecommendationFailure::invalid);
         if (candidate.matchedPreferences().isEmpty() || answer.reviewSummary().size() != 3
                 || answer.summaryEvidence().size() != 3 || !validText(answer.recommendationReason(), 600)
-                || answer.reviewSummary().stream().anyMatch(sentence -> !validText(sentence, 400))) {
+                || answer.reviewSummary().stream().anyMatch(sentence -> !validText(sentence, 400))
+                || answer.reviewSummary().stream().map(String::strip).distinct().count() != 3) {
             throw LaboratoryRecommendationFailure.invalid();
         }
         Set<Long> knownIds = candidate.reviews().stream().map(LaboratoryCandidateSelector.Review::id)

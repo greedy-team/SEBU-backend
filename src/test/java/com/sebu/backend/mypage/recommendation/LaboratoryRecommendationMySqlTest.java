@@ -173,6 +173,24 @@ class LaboratoryRecommendationMySqlTest {
         assertThat(service.current(userId).recommendation()).isNull();
     }
 
+    @Test
+    void rejectsRepeatedSummarySentencesEvenWhenAllEvidenceIdsAreValid() {
+        long userId = user();
+        long lab = laboratory(0);
+        long reviewId = review(lab);
+        savePreference(userId, CHOICE);
+        var valid = answer(lab, reviewId);
+        String sentence = valid.reviewSummary().getFirst();
+        when(claude.select(any(), anyList())).thenReturn(new ModelAnswer(lab,
+                List.of(sentence, valid.reviewSummary().get(1), " " + sentence),
+                valid.summaryEvidence(), valid.recommendationReason()));
+
+        assertThatThrownBy(() -> service.generate(userId, 1))
+                .isInstanceOfSatisfying(LaboratoryRecommendationFailure.class,
+                        error -> assertThat(error.code).isEqualTo("LABORATORY_RECOMMENDATION_INVALID"));
+        assertThat(service.current(userId).recommendation()).isNull();
+    }
+
     private void savePreference(long id, Selection selection) {
         transactions.executeWithoutResult(status -> preferences.put(id, selection));
     }
