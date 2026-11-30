@@ -30,7 +30,7 @@ import static com.sebu.backend.mypage.recommendation.LaboratoryRecommendationMod
 @Profile("ai-local")
 class ClaudeLaboratoryRecommendationClient {
     private static final MediaType JSON = MediaType.get("application/json");
-    private static final String PROMPT_VERSION = "lab-review-v1";
+    private static final String PROMPT_VERSION = "lab-review-v2";
     private static final int MAX_RESPONSE_BYTES = 65_536;
 
     private final ObjectMapper json;
