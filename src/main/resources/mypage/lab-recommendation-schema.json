@@ -45,7 +45,7 @@
               "required": ["reviewId", "field", "value"],
               "properties": {
                 "reviewId": {"type": "integer"},
-                "field": {"type": "string", "enum": ["content", "researchIntensity", "compensation", "atmosphere", "tags"]},
+                "field": {"type": "string", "enum": ["content", "contentSentence", "researchIntensity", "compensation", "atmosphere", "tags"]},
                 "value": {"type": "string"}
               }
             }

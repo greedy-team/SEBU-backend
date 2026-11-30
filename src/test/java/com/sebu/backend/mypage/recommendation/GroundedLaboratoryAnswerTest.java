@@ -25,6 +25,14 @@ class GroundedLaboratoryAnswerTest {
     }
 
     @Test
+    void resolvesOnlyExistingSentenceKeysFromTheCitedReview() {
+        var input = new ReviewInput(2, "HIGH", "NONE", "NORMAL", List.of(), "처음엔 혼자 발표했다. 다음 주에는 동료가 도왔다.");
+        assertThat(input.sentences()).containsEntry("2", "다음 주에는 동료가 도왔다.");
+        assertThat(new Support(2, "contentSentence", "2").matches(input)).isTrue();
+        assertThat(new Support(2, "contentSentence", "3").matches(input)).isFalse();
+    }
+
+    @Test
     void rejectsEvidenceFromAnotherLaboratoryEvenWithARealIdOrARealExcerpt() {
         for (var support : List.of(new Support(1, "content", "장비를 세팅했다"),
                 new Support(2, "content", "장비를 세팅했다"), new Support(2, "compensation", "SUFFICIENT"))) {

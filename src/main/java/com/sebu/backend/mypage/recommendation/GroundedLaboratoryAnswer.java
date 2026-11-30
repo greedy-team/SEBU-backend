@@ -18,6 +18,7 @@ record GroundedLaboratoryAnswer(Long laboratoryId, List<String> reviewSummary,
             if (review == null || field == null || value == null || value.isBlank()) return false;
             return switch (field) {
                 case "content" -> value.strip().length() >= 2 && review.content().contains(value);
+                case "contentSentence" -> review.sentences().containsKey(value);
                 case "researchIntensity" -> value.equals(review.researchIntensity());
                 case "compensation" -> value.equals(review.compensation());
                 case "atmosphere" -> value.equals(review.atmosphere());

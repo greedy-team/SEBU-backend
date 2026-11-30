@@ -1,6 +1,7 @@
 package com.sebu.backend.mypage.recommendation;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,7 +31,7 @@ import static com.sebu.backend.mypage.recommendation.LaboratoryRecommendationMod
 @Profile("ai-local")
 class ClaudeLaboratoryRecommendationClient {
     private static final MediaType JSON = MediaType.get("application/json");
-    private static final String PROMPT_VERSION = "lab-review-v3";
+    static final String PROMPT_VERSION = "lab-review-v4";
     private static final int MAX_RESPONSE_BYTES = 65_536;
 
     private final ObjectMapper json;
@@ -56,7 +57,16 @@ class ClaudeLaboratoryRecommendationClient {
 
     record CandidateInput(long laboratoryId, List<ReviewInput> reviews) {}
     record ReviewInput(long id, String researchIntensity, String compensation,
-                       String atmosphere, List<String> tags, String content) {}
+                       String atmosphere, List<String> tags, String content) {
+        @JsonProperty("sentences")
+        Map<String, String> sentences() {
+            var result = new java.util.LinkedHashMap<String, String>();
+            for (String part : content.split("(?<=[.!?。])\\s+|\\R+")) {
+                if (!part.isBlank()) result.put(Integer.toString(result.size() + 1), part.strip());
+            }
+            return result;
+        }
+    }
 
     ModelAnswer select(Selection selection, List<CandidateInput> candidates) {
         if (apiKey.isBlank() || model.isBlank()) throw LaboratoryRecommendationFailure.unavailable();

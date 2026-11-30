@@ -131,6 +131,22 @@ class LaboratoryRecommendationMySqlTest {
     }
 
     @Test
+    void acceptsOneGroundedSentenceAndRegeneratesUnversionedCachedSummaries() {
+        long userId = user();
+        long lab = laboratory(0);
+        long reviewId = review(lab);
+        savePreference(userId, CHOICE);
+        var shortAnswer = new ModelAnswer(lab, List.of("한 작성자는 분위기를 협력적으로 평가했다."),
+                List.of(new Evidence(0, List.of(reviewId))), "후기 한 건에서 선택한 분위기가 일치합니다.");
+        when(claude.select(any(), anyList())).thenReturn(shortAnswer);
+        assertThat(service.generate(userId, 1).reviewSummary()).hasSize(1);
+        jdbc.update("UPDATE laboratory_recommendation SET result_json=JSON_REMOVE(result_json, '$.promptVersion') WHERE user_id=?", userId);
+        assertThat(service.current(userId).recommendation()).isNull();
+        assertThat(service.generate(userId, 1).reviewSummary()).isEqualTo(shortAnswer.reviewSummary());
+        verify(claude, times(2)).select(any(), anyList());
+    }
+
+    @Test
     void rejectsForeignEvidenceAndPreservesTheSavedPreferenceOnFailure() {
         long userId = user();
         long lab = laboratory(0);

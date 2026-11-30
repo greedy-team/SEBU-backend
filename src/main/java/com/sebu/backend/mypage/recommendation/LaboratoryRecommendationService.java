@@ -111,17 +111,18 @@ public class LaboratoryRecommendationService {
         var candidate = input.candidates().stream()
                 .filter(value -> value.laboratoryId() == answer.laboratoryId()).findFirst()
                 .orElseThrow(LaboratoryRecommendationFailure::invalid);
-        if (candidate.matchedPreferences().isEmpty() || answer.reviewSummary().size() != 3
-                || answer.summaryEvidence().size() != 3 || !validText(answer.recommendationReason(), 600)
+        int sentenceCount = answer.reviewSummary().size();
+        if (candidate.matchedPreferences().isEmpty() || sentenceCount < 1 || sentenceCount > 3
+                || answer.summaryEvidence().size() != sentenceCount || !validText(answer.recommendationReason(), 600)
                 || answer.reviewSummary().stream().anyMatch(sentence -> !validText(sentence, 400))
-                || answer.reviewSummary().stream().map(String::strip).distinct().count() != 3) {
+                || answer.reviewSummary().stream().map(String::strip).distinct().count() != sentenceCount) {
             throw LaboratoryRecommendationFailure.invalid();
         }
         Set<Long> knownIds = candidate.reviews().stream().map(LaboratoryCandidateSelector.Review::id)
                 .collect(Collectors.toSet());
         Set<Integer> indexes = new HashSet<>();
         for (var source : answer.summaryEvidence()) {
-            if (source == null || source.sentenceIndex() < 0 || source.sentenceIndex() > 2
+            if (source == null || source.sentenceIndex() < 0 || source.sentenceIndex() >= sentenceCount
                     || !indexes.add(source.sentenceIndex()) || source.reviewIds() == null || source.reviewIds().isEmpty()
                     || source.reviewIds().size() != new HashSet<>(source.reviewIds()).size()
                     || !knownIds.containsAll(source.reviewIds())) {
@@ -163,7 +164,7 @@ public class LaboratoryRecommendationService {
                     answer.recommendationReason().strip(), choice.matchedPreferences(),
                     repository.activeReviewCount(choice.laboratoryId()), selected.size());
         }
-        repository.save(userId, new Stored(recommendation, selected));
+        repository.save(userId, new Stored(recommendation, selected, ClaudeLaboratoryRecommendationClient.PROMPT_VERSION));
         return recommendation;
     }
 
@@ -176,7 +177,7 @@ public class LaboratoryRecommendationService {
 
     private Recommendation reusable(long userId, long version) {
         Stored stored = repository.find(userId, version);
-        if (stored == null) return null;
+        if (stored == null || !ClaudeLaboratoryRecommendationClient.PROMPT_VERSION.equals(stored.promptVersion())) return null;
         Recommendation result = stored.recommendation();
         if (!clock.instant().isBefore(result.generatedAt().toInstant().plus(validity))) return null;
         if (result.status() == Status.NO_MATCH) return result;

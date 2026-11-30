@@ -48,9 +48,10 @@ public final class LaboratoryRecommendationModels {
                 return "‘" + label + "’ " + entry.getValue() + "건";
             }).collect(Collectors.joining(", "));
             var summary = new ArrayList<>(reviewSummary);
-            summary.set(2, "인건비에 대한 평가는 " + distribution + "으로 나뉘었습니다.");
+            int last = summary.size() - 1;
+            summary.set(last, "분석한 후기 " + snapshots.size() + "건에서 인건비 평가는 " + distribution + "으로 나뉘었습니다.");
             var ids = snapshots.stream().map(s -> s.review().id()).sorted().toList();
-            var evidence = summaryEvidence.stream().map(e -> e.sentenceIndex() == 2 ? new Evidence(2, ids) : e).toList();
+            var evidence = summaryEvidence.stream().map(e -> e.sentenceIndex() == last ? new Evidence(last, ids) : e).toList();
             return new ModelAnswer(laboratoryId, List.copyOf(summary), evidence, recommendationReason);
         }
     }
@@ -72,7 +73,7 @@ public final class LaboratoryRecommendationModels {
         }
     }
 
-    record Stored(Recommendation recommendation, List<ReviewSnapshot> reviews) {}
+    record Stored(Recommendation recommendation, List<ReviewSnapshot> reviews, String promptVersion) {}
 
     public record MyPageSelection(LaboratoryPreferenceModels.Preference preference, Recommendation recommendation) {}
 }
