@@ -195,6 +195,15 @@ class NewsRepository {
                 new IllustrationTopic(row.getString("original_title"), strings(row.getString("keywords_json")))).optional();
     }
 
+    void recordIllustrationUsage(Claim claim, ClaudeNewsClient.Usage usage) {
+        jdbc.sql("""
+                INSERT INTO news_illustration_usage
+                    (attempt_token, article_id, model_id, elapsed_ms, input_tokens, output_tokens)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """).params(claim.token(), claim.id(), usage.model(), usage.elapsedMs(), usage.inputTokens(),
+                usage.outputTokens()).update();
+    }
+
     void completeIllustration(Claim claim, String svg) {
         int updated = jdbc.sql("""
                 UPDATE news_article SET illustration_svg = ?, attempt_token = NULL, updated_at = ?

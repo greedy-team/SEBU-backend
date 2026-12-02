@@ -181,7 +181,9 @@ class NewsService {
         }
         try {
             var topic = repository.illustrationTopic(id).orElseThrow(NewsService::missingArticle);
-            repository.completeIllustration(claim, claude.illustrate(topic.title(), topic.keywords()).svg());
+            var image = claude.illustrate(topic.title(), topic.keywords(),
+                    usage -> repository.recordIllustrationUsage(claim, usage));
+            repository.completeIllustration(claim, image.svg());
         } catch (RuntimeException failure) {
             releaseClaim(claim, failure);
             throw failure;

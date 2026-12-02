@@ -112,7 +112,17 @@ class NewsPersistenceMySqlTest {
         long existingId = publish(repository, "illustration-backfill", "2026-11-20T08:00:00Z");
         var before = repository.detail(existingId).orElseThrow();
         var attempt = repository.claimIllustration(existingId);
+        repository.recordIllustrationUsage(attempt, new ClaudeNewsClient.Usage("model-a", 100, 41, 13));
         repository.completeIllustration(attempt, rendererResult);
+        var failedAttempt = repository.claimReanalysis(existingId);
+        repository.recordIllustrationUsage(failedAttempt, new ClaudeNewsClient.Usage("model-b", 200, 23, 11));
+        repository.releaseReanalysis(failedAttempt);
+        assertThat(jdbc.sql("SELECT input_tokens FROM news_illustration_usage WHERE article_id=? ORDER BY model_id")
+                .param(existingId).query(Long.class).list()).containsExactly(41L, 23L);
+        assertThat(jdbc.sql("SELECT SUM(output_tokens) FROM news_illustration_usage WHERE article_id=?")
+                .param(existingId).query(Long.class).single()).isEqualTo(24L);
+        assertThat(jdbc.sql("SELECT SUM(elapsed_ms) FROM news_illustration_usage WHERE article_id=?")
+                .param(existingId).query(Long.class).single()).isEqualTo(300L);
         var after = repository.detail(existingId).orElseThrow();
         assertThat(after.summary()).isEqualTo(before.summary());
         assertThat(after.researchFields()).isEqualTo(before.researchFields());

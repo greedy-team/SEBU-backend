@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -87,8 +88,14 @@ class ClaudeNewsClient {
     record Illustration(String svg, long elapsedMs, long inputTokens, long outputTokens) {}
 
     Illustration illustrate(String title, List<String> keywords) {
+        return illustrate(title, keywords, usage -> {});
+    }
+
+    record Usage(String model, long elapsedMs, long inputTokens, long outputTokens) {}
+
+    Illustration illustrate(String title, List<String> keywords, Consumer<Usage> onUsage) {
         var completion = request(illustrationPrompt, Map.of("originalTitle", title, "keywords", keywords),
-                illustrationSchema, 1200);
+                illustrationSchema, 1200, onUsage);
         try {
             var output = json.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                     .readTree(completion.text());
@@ -113,6 +120,11 @@ class ClaudeNewsClient {
     private record Completion(JsonNode message, String text, long elapsedMs) {}
 
     private Completion request(String system, Map<String, ?> data, JsonNode outputSchema, int maxTokens) {
+        return request(system, data, outputSchema, maxTokens, usage -> {});
+    }
+
+    private Completion request(String system, Map<String, ?> data, JsonNode outputSchema, int maxTokens,
+                               Consumer<Usage> onUsage) {
         requireConfigured();
         long started = System.nanoTime();
         try {
@@ -130,6 +142,13 @@ class ClaudeNewsClient {
                 byte[] bytes = response.body().byteStream().readNBytes(131_073);
                 if (bytes.length > 131_072) throw NewsFailure.invalidAnalysis();
                 var message = json.readTree(bytes);
+                long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                if (message != null && message.path("usage").path("input_tokens").canConvertToLong()
+                        && message.path("usage").path("output_tokens").canConvertToLong()) {
+                    var usage = message.path("usage");
+                    onUsage.accept(new Usage(message.path("model").asText(settings.anthropicModel()), elapsed,
+                            usage.path("input_tokens").longValue(), usage.path("output_tokens").longValue()));
+                }
                 if (message == null || !"end_turn".equals(message.path("stop_reason").asText())) {
                     throw NewsFailure.invalidAnalysis("Claude가 구조화 응답을 정상 종료하지 않았습니다.");
                 }
@@ -138,7 +157,7 @@ class ClaudeNewsClient {
                     throw NewsFailure.invalidAnalysis();
                 }
                 return new Completion(message, content.get(0).path("text").asText(),
-                        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+                        elapsed);
             }
         } catch (InterruptedIOException exception) {
             throw new NewsFailure(HttpStatus.GATEWAY_TIMEOUT, "NEWS_LLM_TIMEOUT", "Claude 응답 대기 시간이 초과됐습니다.");
