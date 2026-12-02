@@ -75,7 +75,10 @@ public final class LaboratoryRecommendationModels {
 
     record ReviewRevision(long id, LocalDateTime updatedAt, String digest) {
         static ReviewRevision of(ReviewSnapshot snapshot) {
-            String text = snapshot.content() == null ? "" : snapshot.content();
+            var review = snapshot.review();
+            String text = String.join("|", review.researchIntensity().name(), review.compensation().name(),
+                    review.atmosphere().name(), review.tags().stream().map(Enum::name).sorted().collect(Collectors.joining(",")),
+                    snapshot.content() == null ? "" : snapshot.content());
             java.security.MessageDigest sha256;
             try {
                 sha256 = java.security.MessageDigest.getInstance("SHA-256");
@@ -87,7 +90,9 @@ public final class LaboratoryRecommendationModels {
         }
     }
 
-    record Stored(Recommendation recommendation, List<ReviewRevision> revisions, String promptVersion) {}
+    record CandidateRevision(long laboratoryId, int totalReviewCount, List<ReviewRevision> sources) {}
+
+    record Stored(Recommendation recommendation, List<CandidateRevision> candidates, String promptVersion) {}
 
     public record MyPageSelection(LaboratoryPreferenceModels.Preference preference, Recommendation recommendation) {}
 }

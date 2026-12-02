@@ -100,6 +100,11 @@ class LaboratoryRecommendationMySqlTest {
         assertThat(result.reviewSummary()).isEmpty();
         assertThat(service.generate(preservedUser, 1)).isEqualTo(result);
         verifyNoInteractions(claude);
+        long lab = laboratory(0);
+        long reviewId = review(lab);
+        assertThat(service.current(preservedUser).recommendation()).isNull();
+        when(claude.select(any(), anyList())).thenReturn(answer(lab, reviewId));
+        assertThat(service.generate(preservedUser, 1).status()).isEqualTo(Status.READY);
     }
 
     @Test
@@ -131,11 +136,29 @@ class LaboratoryRecommendationMySqlTest {
         assertThat(service.generate(userId, 1)).isEqualTo(result);
 
         review(lab);
-        assertThat(service.current(userId).recommendation().totalReviewCount()).isEqualTo(2);
-        assertThat(service.current(userId).recommendation().analyzedReviewCount()).isEqualTo(1);
+        assertThat(service.current(userId).recommendation()).isNull();
+        var refreshed = service.generate(userId, 1);
+        assertThat(refreshed.totalReviewCount()).isEqualTo(2);
+        assertThat(refreshed.analyzedReviewCount()).isEqualTo(2);
         jdbc.update("UPDATE laboratory_review SET content = ? WHERE id = ?", "합성 후기 내용 수정", review);
         assertThat(service.current(userId).recommendation()).isNull();
-        verify(claude, times(1)).select(any(), anyList());
+        verify(claude, times(2)).select(any(), anyList());
+    }
+
+    @Test
+    void newHigherRankedLabInvalidatesUnchangedPreviousChoice() {
+        long student = user();
+        long oldLab = laboratory(1);
+        long oldReview = review(oldLab);
+        jdbc.update("UPDATE laboratory_review SET compensation='NONE' WHERE id=?", oldReview);
+        savePreference(student, CHOICE);
+        when(claude.select(any(), anyList())).thenReturn(answer(oldLab, oldReview));
+        assertThat(service.generate(student, 1).laboratory().id()).isEqualTo(Long.toString(oldLab));
+        long betterLab = laboratory(0);
+        long newReview = review(betterLab);
+        assertThat(service.current(student).recommendation()).isNull();
+        when(claude.select(any(), anyList())).thenReturn(answer(betterLab, newReview));
+        assertThat(service.generate(student, 1).laboratory().id()).isEqualTo(Long.toString(betterLab));
     }
 
     @Test

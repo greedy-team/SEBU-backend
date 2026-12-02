@@ -68,7 +68,9 @@ public class LaboratoryRecommendationService {
     @Transactional(readOnly = true)
     public MyPageSelection current(long userId) {
         Preference preference = preferences.find(userId);
-        return new MyPageSelection(preference, preference == null ? null : reusable(userId, preference.version()));
+        if (preference == null) return new MyPageSelection(null, null);
+        Stored stored = repository.find(userId, preference.version());
+        return new MyPageSelection(preference, stored == null ? null : reusable(stored, candidateSet(preference)));
     }
 
     Recommendation generate(long userId, long version) {
@@ -98,21 +100,32 @@ public class LaboratoryRecommendationService {
     private Recommendation generateOnce(long userId, long version) {
         Input input = Objects.requireNonNull(transactions.execute(status -> prepare(userId, version)));
         if (input.cached() != null) return input.cached();
-        ModelAnswer answer = input.candidates().isEmpty() ? null : claude.select(input.preference().selection(),
-                input.candidates().stream().map(candidate -> modelInput(candidate, input.evidence())).toList());
-        Candidate choice = input.candidates().isEmpty() ? null : validate(answer, input);
+        ModelAnswer answer = input.set().candidates().isEmpty() ? null : claude.select(input.preference().selection(),
+                input.set().candidates().stream().map(candidate -> modelInput(candidate, input.set().evidence())).toList());
+        Candidate choice = input.set().candidates().isEmpty() ? null : validate(answer, input);
         return transactions.execute(status -> save(userId, version, input, answer, choice));
     }
 
     private Input prepare(long userId, long version) {
         Preference preference = requirePreference(userId, version);
-        Recommendation cached = reusable(userId, version);
-        if (cached != null) return new Input(preference, cached, List.of(), Map.of());
+        CandidateSet set = candidateSet(preference);
+        Recommendation cached = reusable(repository.find(userId, version), set);
+        return new Input(preference, cached, set);
+    }
+
+    private CandidateSet candidateSet(Preference preference) {
         var candidates = LaboratoryCandidateSelector.select(preference.selection(), repository.activeRatings(),
                 reviewLimit, candidateLimit);
         var reviewIds = candidates.stream().flatMap(candidate -> candidate.reviews().stream())
                 .map(LaboratoryCandidateSelector.Review::id).toList();
-        return new Input(preference, null, candidates, repository.evidence(reviewIds, false));
+        var evidence = repository.evidence(reviewIds, false);
+        var revisions = candidates.stream().map(candidate -> new CandidateRevision(candidate.laboratoryId(),
+                candidate.totalReviewCount(), candidate.reviews().stream().map(review -> {
+                    var snapshot = evidence.get(review.id());
+                    if (snapshot == null || !snapshot.review().equals(review)) throw LaboratoryRecommendationFailure.reviewChanged();
+                    return ReviewRevision.of(snapshot);
+                }).toList())).toList();
+        return new CandidateSet(candidates, evidence, revisions);
     }
 
     private ClaudeLaboratoryRecommendationClient.CandidateInput modelInput(Candidate candidate,
@@ -137,7 +150,7 @@ public class LaboratoryRecommendationService {
                     || !answer.recommendationReason().isBlank()) throw LaboratoryRecommendationFailure.invalid();
             return null;
         }
-        var candidate = input.candidates().stream()
+        var candidate = input.set().candidates().stream()
                 .filter(value -> value.laboratoryId() == answer.laboratoryId()).findFirst()
                 .orElseThrow(LaboratoryRecommendationFailure::invalid);
         int sentenceCount = answer.reviewSummary().size();
@@ -172,12 +185,14 @@ public class LaboratoryRecommendationService {
         requirePreference(userId, version);
 
         List<ReviewSnapshot> selected = choice == null ? List.of() : choice.reviews().stream()
-                .map(review -> input.evidence().get(review.id())).toList();
+                .map(review -> input.set().evidence().get(review.id())).toList();
         if (choice != null && (!repository.lockLaboratory(choice.laboratoryId()) || !sameReviews(selected, true))) {
             throw LaboratoryRecommendationFailure.reviewChanged();
         }
 
-        Recommendation cached = reusable(userId, version);
+        CandidateSet current = candidateSet(input.preference());
+        if (!current.revisions().equals(input.set().revisions())) throw LaboratoryRecommendationFailure.reviewChanged();
+        Recommendation cached = reusable(repository.find(userId, version), current);
         if (cached != null) return cached;
         var now = OffsetDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         Recommendation recommendation;
@@ -193,7 +208,7 @@ public class LaboratoryRecommendationService {
                     answer.recommendationReason().strip(), choice.matchedPreferences(),
                     repository.activeReviewCount(choice.laboratoryId()), selected.size());
         }
-        repository.save(userId, new Stored(recommendation, selected.stream().map(ReviewRevision::of).toList(), ClaudeLaboratoryRecommendationClient.PROMPT_VERSION));
+        repository.save(userId, new Stored(recommendation, current.revisions(), ClaudeLaboratoryRecommendationClient.PROMPT_VERSION));
         return recommendation;
     }
 
@@ -204,20 +219,15 @@ public class LaboratoryRecommendationService {
         return preference;
     }
 
-    private Recommendation reusable(long userId, long version) {
-        Stored stored = repository.find(userId, version);
+    private Recommendation reusable(Stored stored, CandidateSet current) {
         if (stored == null || !ClaudeLaboratoryRecommendationClient.PROMPT_VERSION.equals(stored.promptVersion())) return null;
+        if (!current.revisions().equals(stored.candidates())) return null;
         Recommendation result = stored.recommendation();
         if (!clock.instant().isBefore(result.generatedAt().toInstant().plus(validity))) return null;
         if (result.status() == Status.NO_MATCH) return result;
         long laboratoryId = Long.parseLong(result.laboratory().id());
         Laboratory laboratory = repository.laboratory(laboratoryId);
-        if (laboratory == null || stored.revisions() == null) return null;
-        var snapshots = repository.evidence(stored.revisions().stream().map(ReviewRevision::id).toList(), false);
-        for (ReviewRevision revision : stored.revisions()) {
-            var source = snapshots.get(revision.id());
-            if (source == null || !revision.equals(ReviewRevision.of(source))) return null;
-        }
+        if (laboratory == null) return null;
         return result.withLaboratory(laboratory, repository.activeReviewCount(laboratoryId));
     }
 
@@ -227,6 +237,7 @@ public class LaboratoryRecommendationService {
         return expected.stream().allMatch(snapshot -> snapshot.equals(current.get(snapshot.review().id())));
     }
 
-    private record Input(Preference preference, Recommendation cached, List<Candidate> candidates,
-                         Map<Long, ReviewSnapshot> evidence) {}
+    private record CandidateSet(List<Candidate> candidates, Map<Long, ReviewSnapshot> evidence,
+                                List<CandidateRevision> revisions) {}
+    private record Input(Preference preference, Recommendation cached, CandidateSet set) {}
 }
