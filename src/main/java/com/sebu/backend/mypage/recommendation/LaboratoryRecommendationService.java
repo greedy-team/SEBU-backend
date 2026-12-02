@@ -164,7 +164,7 @@ public class LaboratoryRecommendationService {
                     answer.recommendationReason().strip(), choice.matchedPreferences(),
                     repository.activeReviewCount(choice.laboratoryId()), selected.size());
         }
-        repository.save(userId, new Stored(recommendation, selected, ClaudeLaboratoryRecommendationClient.PROMPT_VERSION));
+        repository.save(userId, new Stored(recommendation, selected.stream().map(ReviewRevision::of).toList(), ClaudeLaboratoryRecommendationClient.PROMPT_VERSION));
         return recommendation;
     }
 
@@ -183,7 +183,12 @@ public class LaboratoryRecommendationService {
         if (result.status() == Status.NO_MATCH) return result;
         long laboratoryId = Long.parseLong(result.laboratory().id());
         Laboratory laboratory = repository.laboratory(laboratoryId);
-        if (laboratory == null || !sameReviews(stored.reviews(), false)) return null;
+        if (laboratory == null || stored.revisions() == null) return null;
+        var snapshots = repository.evidence(stored.revisions().stream().map(ReviewRevision::id).toList(), false);
+        for (ReviewRevision revision : stored.revisions()) {
+            var source = snapshots.get(revision.id());
+            if (source == null || !revision.equals(ReviewRevision.of(source))) return null;
+        }
         return result.withLaboratory(laboratory, repository.activeReviewCount(laboratoryId));
     }
 

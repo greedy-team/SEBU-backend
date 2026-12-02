@@ -73,7 +73,21 @@ public final class LaboratoryRecommendationModels {
         }
     }
 
-    record Stored(Recommendation recommendation, List<ReviewSnapshot> reviews, String promptVersion) {}
+    record ReviewRevision(long id, LocalDateTime updatedAt, String digest) {
+        static ReviewRevision of(ReviewSnapshot snapshot) {
+            String text = snapshot.content() == null ? "" : snapshot.content();
+            java.security.MessageDigest sha256;
+            try {
+                sha256 = java.security.MessageDigest.getInstance("SHA-256");
+            } catch (java.security.NoSuchAlgorithmException impossible) {
+                throw new IllegalStateException(impossible);
+            }
+            return new ReviewRevision(snapshot.review().id(), snapshot.updatedAt(),
+                    java.util.HexFormat.of().formatHex(sha256.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        }
+    }
+
+    record Stored(Recommendation recommendation, List<ReviewRevision> revisions, String promptVersion) {}
 
     public record MyPageSelection(LaboratoryPreferenceModels.Preference preference, Recommendation recommendation) {}
 }

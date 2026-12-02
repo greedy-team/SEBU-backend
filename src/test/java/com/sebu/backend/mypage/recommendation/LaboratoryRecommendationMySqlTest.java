@@ -58,7 +58,7 @@ class LaboratoryRecommendationMySqlTest {
     @BeforeAll
     static void migrate() {
         dataSource = new DriverManagerDataSource(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
-        Flyway.configure().dataSource(dataSource).locations(MIGRATIONS).target("60").load().migrate();
+        Flyway.configure().dataSource(dataSource).locations(MIGRATIONS).target("61").load().migrate();
         jdbc = new JdbcTemplate(dataSource);
         preservedUser = user();
         jdbc.update("""
@@ -66,7 +66,12 @@ class LaboratoryRecommendationMySqlTest {
                     (user_id, preference_version, research_intensity, compensation, atmosphere, updated_at)
                 VALUES (?, 1, 'MEDIUM', 'SMALL_AMOUNT', 'COOPERATIVE', CURRENT_TIMESTAMP)
                 """, preservedUser);
+        jdbc.update("""
+                INSERT INTO laboratory_recommendation VALUES (?, 1, '{"reviews":[{"content":"old private text"}]}')
+                """, preservedUser);
         Flyway.configure().dataSource(dataSource).locations(MIGRATIONS).load().migrate();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM laboratory_recommendation WHERE user_id=?",
+                Long.class, preservedUser)).isZero();
     }
 
     @BeforeEach
@@ -113,6 +118,9 @@ class LaboratoryRecommendationMySqlTest {
         });
 
         var result = service.generate(userId, 1);
+        String cachedJson = jdbc.queryForObject("SELECT result_json FROM laboratory_recommendation WHERE user_id=?",
+                String.class, userId);
+        assertThat(cachedJson).doesNotContain("합성 후기입니다", "\"content\"", "\"reviews\"");
         assertThat(result.status()).isEqualTo(Status.READY);
         assertThat(result.laboratory().id()).isEqualTo(Long.toString(lab));
         assertThat(result.laboratory().professor().name()).isNotBlank();
@@ -221,6 +229,27 @@ class LaboratoryRecommendationMySqlTest {
         assertThat(result.reviewSummary().get(2)).contains("‘없음’ 1건", "‘소액’ 1건");
         assertThat(result.summaryEvidence().get(2).reviewIds()).containsExactly(first, second);
         assertThat(service.current(userId).recommendation()).isEqualTo(result);
+    }
+
+    @Test
+    void deletingReviewLeavesNoOriginalTextInEitherStudentsCache() {
+        long first = user();
+        long second = user();
+        long lab = laboratory(0);
+        long source = review(lab);
+        String marker = "비공개 합성 원문 개인 식별 메모";
+        jdbc.update("UPDATE laboratory_review SET content=? WHERE id=?", marker, source);
+        when(claude.select(any(), anyList())).thenReturn(answer(lab, source));
+        for (long student : List.of(first, second)) {
+            savePreference(student, CHOICE);
+            service.generate(student, 1);
+        }
+        jdbc.update("UPDATE laboratory_review SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", source);
+        for (long student : List.of(first, second)) {
+            assertThat(service.current(student).recommendation()).isNull();
+            assertThat(jdbc.queryForObject("SELECT result_json FROM laboratory_recommendation WHERE user_id=?",
+                    String.class, student)).doesNotContain(marker, "\"content\"");
+        }
     }
 
     private void savePreference(long id, Selection selection) {
