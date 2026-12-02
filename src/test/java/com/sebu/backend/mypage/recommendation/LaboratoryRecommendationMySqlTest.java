@@ -108,7 +108,7 @@ class LaboratoryRecommendationMySqlTest {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
             List<ClaudeLaboratoryRecommendationClient.CandidateInput> candidates = call.getArgument(1);
             assertThat(candidates).hasSize(1);
-            assertThat(candidates.getFirst().reviews().getFirst().content()).contains("협력적");
+            assertThat(candidates.getFirst().reviews().getFirst().content()).isEmpty();
             return answer(lab, review);
         });
 

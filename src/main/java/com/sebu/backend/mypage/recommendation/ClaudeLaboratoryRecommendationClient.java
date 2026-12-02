@@ -31,7 +31,7 @@ import static com.sebu.backend.mypage.recommendation.LaboratoryRecommendationMod
 @Profile("ai-local")
 class ClaudeLaboratoryRecommendationClient {
     private static final MediaType JSON = MediaType.get("application/json");
-    static final String PROMPT_VERSION = "lab-review-v4";
+    static final String PROMPT_VERSION = "lab-review-v5-private";
     private static final int MAX_RESPONSE_BYTES = 65_536;
 
     private final ObjectMapper json;
@@ -58,6 +58,10 @@ class ClaudeLaboratoryRecommendationClient {
     record CandidateInput(long laboratoryId, List<ReviewInput> reviews) {}
     record ReviewInput(long id, String researchIntensity, String compensation,
                        String atmosphere, List<String> tags, String content) {
+        ReviewInput {
+            content = ReviewDisclosure.shareableText(content);
+        }
+
         @JsonProperty("sentences")
         Map<String, String> sentences() {
             var result = new java.util.LinkedHashMap<String, String>();
