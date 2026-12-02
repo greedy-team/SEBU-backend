@@ -20,6 +20,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 
 import static com.sebu.backend.mypage.recommendation.LaboratoryCandidateSelector.Candidate;
 import static com.sebu.backend.mypage.recommendation.LaboratoryPreferenceModels.Preference;
@@ -37,6 +40,8 @@ public class LaboratoryRecommendationService {
     private final int reviewLimit;
     private final int candidateLimit;
     private final Duration validity;
+    private record RequestKey(long userId, long version) {}
+    private final Map<RequestKey, CompletableFuture<Recommendation>> inFlight = new ConcurrentHashMap<>();
 
     LaboratoryRecommendationService(LaboratoryPreferenceService preferences,
                                     LaboratoryRecommendationRepository repository,
@@ -67,6 +72,30 @@ public class LaboratoryRecommendationService {
     }
 
     Recommendation generate(long userId, long version) {
+        var key = new RequestKey(userId, version);
+        var owner = new CompletableFuture<Recommendation>();
+        var existing = inFlight.putIfAbsent(key, owner);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (CompletionException failure) {
+                if (failure.getCause() instanceof RuntimeException cause) throw cause;
+                throw failure;
+            }
+        }
+        try {
+            Recommendation result = generateOnce(userId, version);
+            owner.complete(result);
+            return result;
+        } catch (RuntimeException | Error failure) {
+            owner.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            inFlight.remove(key, owner);
+        }
+    }
+
+    private Recommendation generateOnce(long userId, long version) {
         Input input = Objects.requireNonNull(transactions.execute(status -> prepare(userId, version)));
         if (input.cached() != null) return input.cached();
         ModelAnswer answer = input.candidates().isEmpty() ? null : claude.select(input.preference().selection(),

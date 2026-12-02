@@ -252,6 +252,39 @@ class LaboratoryRecommendationMySqlTest {
         }
     }
 
+    @Test
+    void concurrentRequestsShareProviderFailureAndLaterRetrySucceeds() throws Exception {
+        long userId = user();
+        long lab = laboratory(0);
+        long reviewId = review(lab);
+        savePreference(userId, CHOICE);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(claude.select(any(), anyList())).thenAnswer(call -> {
+            entered.countDown();
+            if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("timeout");
+            throw LaboratoryRecommendationFailure.unavailable();
+        }).thenReturn(answer(lab, reviewId));
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var first = executor.submit(() -> service.generate(userId, 1));
+            assertThat(entered.await(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var second = new java.util.concurrent.FutureTask<>(() -> service.generate(userId, 1));
+            Thread waiter = Thread.ofPlatform().start(second);
+            try {
+                org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5))
+                        .until(() -> waiter.getState() == Thread.State.WAITING);
+            } finally {
+                release.countDown();
+            }
+            for (var call : List.of(first, second)) {
+                assertThatThrownBy(() -> call.get(10, java.util.concurrent.TimeUnit.SECONDS))
+                        .hasCauseInstanceOf(LaboratoryRecommendationFailure.class);
+            }
+            verify(claude).select(any(), anyList());
+            assertThat(service.generate(userId, 1).status()).isEqualTo(Status.READY);
+        }
+    }
+
     private void savePreference(long id, Selection selection) {
         transactions.executeWithoutResult(status -> preferences.put(id, selection));
     }
