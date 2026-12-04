@@ -34,7 +34,7 @@ class LabChatEngine {
         List<Source> article=articleEvidence(origin);
         var input=new LinkedHashMap<String,Object>();
         input.put("question",question); input.put("entry",origin.entry());
-        if(opened!=null) input.put("openedLab",Map.of("name",opened.name(),"fields",opened.fields()));
+        if(opened!=null) input.put("openedLab",Map.of("name",opened.name(),"fields",LabTopicSearch.referenceForQuestion(opened,question).fields()));
         if(!article.isEmpty()) input.put("articleContext",article.getFirst().excerpt());
         if(previous.plan()!=null) input.put("previousPlan",previous.plan());
         input.put("previousCandidates",previous.lastIds().stream().map(labs::get).filter(Objects::nonNull).map(Lab::name).toList());
@@ -78,7 +78,8 @@ class LabChatEngine {
             case PREVIOUS -> anchor==null ? previous.lastIds().stream().map(labs::get).filter(Objects::nonNull).toList()
                     : previous.lastIds().contains(anchor.id()) ? List.of(anchor) : List.of();
             case ENVIRONMENT -> reviews.candidates(user,!p.requiredRatings().isEmpty()).stream().map(labs::get).filter(Objects::nonNull).toList();
-            case SIMILAR,TOPIC -> search.search(researchPool,p.terms(),p.scope()==Scope.SIMILAR?anchor:null,p.department());
+            case SIMILAR,TOPIC -> search.search(researchPool,p.terms(),
+                    p.scope()==Scope.SIMILAR?LabTopicSearch.referenceForQuestion(anchor,question):null,p.department());
             default -> List.of();
         };
         var eligible=candidates.stream().filter(l->l.department().contains(p.department())).toList();
