@@ -61,21 +61,28 @@ final class RequiredEvidence {
         return field.replaceAll("\\s+","").contains(term.replaceAll("\\s+",""));
     }
 
-    // When a precise registered term exists, accept field-only alternatives only if the catalogue
-    // itself pairs the alternative spelling with that term (e.g. an English name or abbreviation).
+    // Reviewed translations for labels registered separately in the catalogue.
+    // Require whole labels on both sides: "분산학습" and "FL" are not safe substitutes.
+    private static final Set<String> FEDERATED_LEARNING_LABELS = Set.of("연합학습", "federated learning");
+    private static boolean sameReviewedLabel(String condition, String field) {
+        return FEDERATED_LEARNING_LABELS.contains(LabTopicSearch.normalize(condition).replace("연합 학습","연합학습"))
+                && FEDERATED_LEARNING_LABELS.contains(LabTopicSearch.normalize(field).replace("연합 학습","연합학습"));
+    }
+
     static List<Match> directFieldMatches(List<Match> matches,List<Criterion> criteria,
                                          Map<Long,LabCatalog.Lab> labs) {
         var retained=new ArrayList<>(matches);
         for(Criterion criterion:criteria) {
             if(criterion.kind()!=EvidenceKind.RESEARCH) continue;
             var named=matches.stream().flatMap(m->labs.get(m.laboratoryId()).fields().stream())
-                    .filter(f->namesConcept(f,criterion.condition())).toList();
+                    .filter(f->namesConcept(f,criterion.condition()) || sameReviewedLabel(criterion.condition(),f)).toList();
             if(named.isEmpty()) continue;
             var terms=new ArrayList<String>();
             terms.add(criterion.condition());
             criterion.equivalents().stream().filter(t->named.stream().anyMatch(f->namesConcept(f,t))).forEach(terms::add);
             retained.removeIf(m->!m.evidenceRefs().contains(m.laboratoryId()+"-d")
-                    && labs.get(m.laboratoryId()).fields().stream().noneMatch(f->terms.stream().anyMatch(t->namesConcept(f,t))));
+                    && labs.get(m.laboratoryId()).fields().stream().noneMatch(f->sameReviewedLabel(criterion.condition(),f)
+                            || terms.stream().anyMatch(t->namesConcept(f,t))));
         }
         return List.copyOf(retained);
     }

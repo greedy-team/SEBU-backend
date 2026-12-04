@@ -128,6 +128,22 @@ class LabChatEngineTest {
         assertThat(result.sources()).allMatch(s->s.kind().equals("REVIEW_COUNTS"));
         verifyNoInteractions(search);
     }
+    @Test void separateRegisteredTranslationsSurviveWithoutAcceptingBroaderOrAmbiguousLabels() {
+        var labs=new LinkedHashMap<Long,Lab>();
+        for(String label:List.of("연합학습","Federated Learning","분산학습","FL","Distributed Learning")) {
+            long id=labs.size()+1L;
+            labs.put(id,new Lab(id,label,"교수","전산","",List.of(label)));
+        }
+        var choices=labs.values().stream().map(l->new Match(l.id(),l.name(),"",List.of(l.id()+"-f"))).toList();
+        for(String key:List.of("연합 학습","federated learning")) {
+            var criterion=new Criterion(EvidenceKind.RESEARCH,key,List.of("분산학습","FL","Distributed Learning"));
+            assertThat(RequiredEvidence.directFieldMatches(choices,List.of(criterion),labs))
+                    .extracting(Match::laboratoryId).containsExactly(1L,2L);
+        }
+        assertThat(RequiredEvidence.directFieldMatches(choices.subList(1,choices.size()),
+                List.of(new Criterion(EvidenceKind.RESEARCH,"연합학습",List.of("분산학습"))),labs))
+                .extracting(Match::laboratoryId).containsExactly(2L);
+    }
     @Test void similarCanCiteBothLabsAndRechecksTheReferenceIfItChanges() {
         var anchor=new Lab(2,"기준","최","정보","주행 영상",List.of("영상 분석"));
         setup(new Plan(Scope.SIMILAR,List.of("보행자"),"",1,"","",List.of(),false,"",List.of()));
