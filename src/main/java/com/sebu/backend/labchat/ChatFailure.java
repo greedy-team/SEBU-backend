@@ -7,7 +7,9 @@ class ChatFailure extends RuntimeException {
     final String code;
     ChatFailure(HttpStatus status,String code,String message) { super(message);this.status=status;this.code=code; }
     static ChatFailure invalid(){
-        int line=StackWalker.getInstance().walk(frames->frames.skip(1).findFirst().map(StackWalker.StackFrame::getLineNumber).orElse(-1));
+        int line=StackWalker.getInstance().walk(frames->frames.skip(1)
+                .filter(f->f.getClassName().startsWith("com.sebu.backend.labchat.")).findFirst()
+                .map(StackWalker.StackFrame::getLineNumber).orElse(-1));
         com.sebu.backend.global.logging.OperationalLog.labChatInvalidAnswer(line);
         return new ChatFailure(HttpStatus.BAD_GATEWAY,"CHAT_INVALID_ANSWER","답변 근거를 확인하지 못했어요. 다시 질문해 주세요.");
     }

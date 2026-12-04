@@ -56,6 +56,18 @@ class LabChatEngineTest {
         setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,""));
         assertThat(engine.ask(9,origin,new State(plan,List.of(1L,2L)),"거기랑 비슷한 곳").status()).isEqualTo(Status.CLARIFY);
     }
+    @Test void similarCanCiteBothLabsAndRechecksTheReferenceIfItChanges() {
+        var anchor=new Lab(2,"기준","최","정보","주행 영상",List.of("영상 분석"));
+        setup(new Plan(Scope.SIMILAR,List.of("보행자"),"",1,"","",List.of(),false,""));
+        when(db.current()).thenReturn(Map.of(1L,lab,2L,anchor));
+        when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
+                List.of(new Choice(1,"영상 인식을 다룹니다.",List.of("1-d","2-f"))),""));
+        var result=engine.ask(9,origin,new State(plan,List.of(2L)),"첫 번째와 유사한 다른 곳");
+        assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(1L);
+        engine.verify(origin,result);
+        when(db.current()).thenReturn(Map.of(1L,lab));
+        assertThatThrownBy(()->engine.verify(origin,result)).hasFieldOrPropertyWithValue("code","CHAT_CHANGED");
+    }
     @Test void newsMustHavePublicArticleFieldForThisLab() {
         setup(plan);
         assertThatThrownBy(()->engine.ask(9,new Origin(Entry.NEWS,3L,1L),State.empty(),"연결점")).hasFieldOrPropertyWithValue("code","CHAT_NOT_FOUND");
