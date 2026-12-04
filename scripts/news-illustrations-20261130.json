@@ -1,0 +1,44 @@
+[
+  {
+    "id": 2,
+    "title": "There’s only so much a robot can do",
+    "sourceUpdatedAt": "2026-11-30 21:07:39",
+    "replacesSha256": "ba788fac57f174cfbe95a00442fba16a0359dcc23d84cc5dd237134a6cb49b12",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<ellipse cx=\"150.0\" cy=\"95.0\" rx=\"30.0\" ry=\"35.0\" fill=\"#3182f6\"/>\n<rect x=\"130\" y=\"95\" width=\"20\" height=\"35\" rx=\"10\" fill=\"#3182f6\"/>\n<path d=\"M125 125 L140 100\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M155 125 L170 100\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<ellipse cx=\"265.0\" cy=\"80.0\" rx=\"25.0\" ry=\"30.0\" fill=\"#95c0ff\"/>\n<rect x=\"250\" y=\"100\" width=\"12\" height=\"40\" rx=\"6\" fill=\"#95c0ff\"/>\n<rect x=\"272\" y=\"100\" width=\"12\" height=\"40\" rx=\"6\" fill=\"#95c0ff\"/>\n<path d=\"M155 120 Q190 85 225 120\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n</svg>\n"
+  },
+  {
+    "id": 6,
+    "title": "Car or robot? Unlocking the future of autonomous vehicles",
+    "sourceUpdatedAt": "2026-11-30 21:07:42",
+    "replacesSha256": "c2f297afad3cf584eb98c82de656bedda5fca70a1cc213f7e2bcbef51a845650",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<rect x=\"120\" y=\"40\" width=\"160\" height=\"120\" rx=\"12\" fill=\"#3182f6\"/>\n<path d=\"M135 85 Q160 50 185 85\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M215 85 Q240 50 265 85\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M148 125 L152 85\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M248 125 L252 85\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M140 100 Q160 125 180 100\" fill=\"none\" stroke=\"#dbeafe\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M220 100 Q240 125 260 100\" fill=\"none\" stroke=\"#dbeafe\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M160 143 L240 140\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M160 153 L240 150\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n</svg>\n"
+  },
+  {
+    "id": 7,
+    "title": "Machine learning to help predict future dengue fever outbreaks",
+    "sourceUpdatedAt": "2026-11-30 21:07:36",
+    "replacesSha256": "eaa5090e51071841fba0dc485405c619ebd9afb8d6c2216ae65f2183a9819ec9",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<ellipse cx=\"200.0\" cy=\"100.0\" rx=\"60.0\" ry=\"50.0\" fill=\"#142747\"/>\n<path d=\"M100 110 L140 70\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M260 110 L300 70\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M130 180 L150 140\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M210 180 L230 140\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M160 110 Q190 60 220 110\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M130 95 Q200 165 270 95\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n</svg>\n"
+  },
+  {
+    "id": 8,
+    "title": "How AI-based eye scans can detect high blood sugar, heart disease",
+    "sourceUpdatedAt": "2026-11-30 21:07:30",
+    "replacesSha256": "ac5ca1c85b0735dcba8da6de159c82dbc8cf4481e2cb365e854ebb6d4a6a203d",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<ellipse cx=\"200.0\" cy=\"100.0\" rx=\"80.0\" ry=\"60.0\" fill=\"#142747\"/>\n<ellipse cx=\"200.0\" cy=\"100.0\" rx=\"60.0\" ry=\"40.0\" fill=\"#95c0ff\"/>\n<ellipse cx=\"190.0\" cy=\"105.0\" rx=\"20.0\" ry=\"20.0\" fill=\"#ffffff\"/>\n<ellipse cx=\"190.0\" cy=\"105.0\" rx=\"10.0\" ry=\"10.0\" fill=\"#142747\"/>\n<path d=\"M48 102 L148 100\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M48 117 L148 115\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M48 132 L148 130\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M280 82 L340 80\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M280 102 L340 100\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M280 122 L340 120\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n</svg>\n"
+  },
+  {
+    "id": 9,
+    "title": "Small satellites take to the skies",
+    "sourceUpdatedAt": "2026-11-30 21:07:33",
+    "replacesSha256": "fc96671519d2c890bf1e8b81eceda17cb152511f27b6986bcf40458780e00e02",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<rect x=\"120\" y=\"40\" width=\"160\" height=\"120\" rx=\"12\" fill=\"#3182f6\"/>\n<path d=\"M100 80 Q120 50 140 80\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M260 80 Q280 50 300 80\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M140 100 L260 60\" fill=\"none\" stroke=\"#dbeafe\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M140 140 L260 100\" fill=\"none\" stroke=\"#dbeafe\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<ellipse cx=\"170.0\" cy=\"100.0\" rx=\"15.0\" ry=\"15.0\" fill=\"#142747\"/>\n<path d=\"M105 145 Q122 120 140 145\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M260 145 Q277 120 295 145\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n</svg>\n"
+  },
+  {
+    "id": 10,
+    "title": "Data literacy is our best weapon against fake satellite images",
+    "sourceUpdatedAt": "2026-11-30 21:07:46",
+    "replacesSha256": "e2efbc2a640575bbb3aa9dfa8f4ae362ddac8344b2f04dc4fe9526139965afd8",
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 400 200\">\n<rect width=\"400\" height=\"200\" fill=\"#ebf3ff\"/>\n<rect x=\"120\" y=\"40\" width=\"160\" height=\"120\" rx=\"12\" fill=\"#dbeafe\"/>\n<path d=\"M130 90 Q155 50 180 90\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M220 90 Q245 50 270 90\" fill=\"none\" stroke=\"#95c0ff\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M130 85 Q155 120 180 85\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M220 85 Q245 120 270 85\" fill=\"none\" stroke=\"#3182f6\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M155 110 L157 60\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M245 110 L247 60\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M165 75 L235 77\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<path d=\"M165 95 L235 97\" fill=\"none\" stroke=\"#142747\" stroke-width=\"5\" stroke-linecap=\"round\"/>\n<ellipse cx=\"200.0\" cy=\"150.0\" rx=\"25.0\" ry=\"20.0\" fill=\"#95c0ff\"/>\n</svg>\n"
+  }
+]
