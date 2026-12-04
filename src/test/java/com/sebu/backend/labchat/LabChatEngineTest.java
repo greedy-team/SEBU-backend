@@ -88,7 +88,8 @@ class LabChatEngineTest {
         var exact=new Source("2-f","RESEARCH_FIELD",2,"supply chain management");
         when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(
                 new Proof(1,0,"1-f",broad.excerpt()),new Proof(2,0,"2-f",exact.excerpt()))));
-        assertThat(RequiredEvidence.verify(claude,List.of(condition),Map.of(1L,List.of(broad),2L,List.of(exact))))
+        assertThat(RequiredEvidence.verify(claude,"공급망 관리",List.of(condition),Map.of(1L,List.of(broad),2L,List.of(exact)),
+                Map.of(1L,List.of("구매 관리","공급망 위험"),2L,List.of("supply chain management"))))
                 .containsOnlyKeys(2L);
     }
     @Test void missingOneOfTwoCriteriaAbstains() {

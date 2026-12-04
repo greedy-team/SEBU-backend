@@ -9,10 +9,13 @@ import static com.sebu.backend.labchat.LabChatModels.*;
 final class RequiredEvidence {
     private RequiredEvidence() {}
 
-    static Map<Long,List<Source>> verify(ChatClaude claude, List<Criterion> criteria,
-                                         Map<Long,List<Source>> candidates) {
+    static Map<Long,List<Source>> verify(ChatClaude claude, String question, List<Criterion> criteria,
+                                         Map<Long,List<Source>> candidates, Map<Long,List<String>> registeredFields) {
         if(criteria.isEmpty()) return Map.of();
-        var audit=claude.call("audit",Map.of("criteria",criteria,"candidates",candidates),EvidenceAudit.class);
+        // Proposed retrieval synonyms can be broader than the student's requirement.
+        var checks=criteria.stream().map(c->Map.of("kind",c.kind().name(),"condition",c.condition())).toList();
+        var audit=claude.call("audit",Map.of("question",question,"criteria",checks,"candidates",candidates,
+                "registeredFields",registeredFields),EvidenceAudit.class);
         if(audit==null || audit.proofs()==null) throw ChatFailure.invalid();
         Map<Long,Map<Integer,Source>> supported=new LinkedHashMap<>();
         for(Proof proof:audit.proofs()) {
@@ -23,7 +26,8 @@ final class RequiredEvidence {
                 if(source.laboratoryId()==proof.laboratoryId() && source.ref().equals(proof.ref())
                         && eligible(criteria.get(proof.criterionIndex()).kind(),source.kind())
                         && source.excerpt().contains(proof.quote().strip())
-                        && directlyNamesField(criteria.get(proof.criterionIndex()),source,proof.quote())) {
+                        && directlyNamesField(criteria.get(proof.criterionIndex()),source,proof.quote(),
+                                registeredFields.getOrDefault(source.laboratoryId(),List.of()))) {
                     supported.computeIfAbsent(source.laboratoryId(),key->new TreeMap<>())
                             .putIfAbsent(proof.criterionIndex(),source);
                 }
@@ -36,13 +40,16 @@ final class RequiredEvidence {
         return verified;
     }
 
-    private static boolean directlyNamesField(Criterion criterion,Source source,String quote) {
+    private static boolean directlyNamesField(Criterion criterion,Source source,String quote,List<String> fields) {
         if(!source.kind().equals("RESEARCH_FIELD")) return true;
-        // A comma-separated catalogue lists independent fields. Do not join fragments from different entries.
-        var fields=Arrays.stream(quote.split("[,;，]")).map(LabTopicSearch::normalize).toList();
+        // A verified full label can express the concept in terminology absent from the generated query.
+        // In either path, the entire quote must come from one stored field.
+        if(fields.stream().noneMatch(field->field.contains(quote.strip()))) return false;
+        if(fields.contains(quote.strip())) return true;
+        var excerpt=LabTopicSearch.normalize(quote);
         return Stream.concat(Stream.of(criterion.condition()),criterion.equivalents().stream())
                 .map(LabTopicSearch::normalize).filter(term->term.length()>1)
-                .anyMatch(term->fields.stream().anyMatch(field->namesConcept(field,term)));
+                .anyMatch(term->namesConcept(excerpt,term));
     }
 
     private static boolean namesConcept(String field,String term) {

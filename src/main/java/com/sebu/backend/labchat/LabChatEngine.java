@@ -105,11 +105,13 @@ class LabChatEngine {
         }
         if(answer.choices().isEmpty()) throw ChatFailure.invalid();
         var proposed=new LinkedHashMap<Long,List<Source>>();
+        var registeredFields=new LinkedHashMap<Long,List<String>>();
         for(Choice choice:answer.choices()){
             Candidate candidate=packets.stream().filter(x->x.laboratoryId()==choice.laboratoryId()).findFirst().orElseThrow(ChatFailure::invalid);
             proposed.put(candidate.laboratoryId(),candidate.sources());
+            registeredFields.put(candidate.laboratoryId(),candidate.registeredFields());
         }
-        var verified=RequiredEvidence.verify(claude,p.requiredCriteria(),proposed);
+        var verified=RequiredEvidence.verify(claude,question,p.requiredCriteria(),proposed,registeredFields);
         var matches=new ArrayList<Match>();
         var cited=new LinkedHashSet<Source>();
         var ids=new LinkedHashSet<Long>();
