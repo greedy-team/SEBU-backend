@@ -104,6 +104,10 @@ public final class OperationalLog {
         emit(Level.INFO, "lab_chat.search.completed", Map.of("mode", vectorAvailable ? "HYBRID" : "LEXICAL",
                 "lexicalCount", lexicalCount, "vectorCount", vectorCount), null);
     }
+    public static void labChatInvalidAnswer(int validationLine) {
+        emit(Level.WARN, "lab_chat.validation.rejected", Map.of("errorCode", "CHAT_INVALID_ANSWER",
+                "validationLine", validationLine), null);
+    }
 
     private static String method(HttpServletRequest request) {
         return switch (request.getMethod()) {

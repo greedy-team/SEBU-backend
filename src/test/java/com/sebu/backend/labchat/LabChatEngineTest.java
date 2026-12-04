@@ -24,7 +24,7 @@ class LabChatEngineTest {
     }
     void decide(long id,String ref) {
         when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
-                List.of(new Choice(id,"소개에 보행자 인식이 있어요.",List.of(ref),List.of())),""));
+                List.of(new Choice(id,"소개에 보행자 인식이 있어요.",List.of(ref))),""));
     }
     @Test void noReviewNeededAndModifiedDescriptionInvalidatesCitedAnswer() {
         setup(plan);decide(1,"1-d");
@@ -36,7 +36,7 @@ class LabChatEngineTest {
     }
     @Test void rejectsInventedIdForeignCitationOrOnlyMetadata() {
         setup(plan);
-        for(var c:List.of(new Choice(99,"",List.of("1-d"),List.of()),new Choice(1,"",List.of("2-d"),List.of()),new Choice(1,"",List.of("1-i"),List.of()))) {
+        for(var c:List.of(new Choice(99,"",List.of("1-d")),new Choice(1,"",List.of("2-d")),new Choice(1,"",List.of("1-i")))) {
             decide(c.laboratoryId(),c.evidenceRefs().getFirst());
             assertThatThrownBy(()->engine.ask(9,origin,State.empty(),"보행자")).hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
         }
@@ -46,10 +46,10 @@ class LabChatEngineTest {
         assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         verify(claude,never()).call(eq("answer"),any(),any());
     }
-    @Test void fieldsOnlyReasonsUseExactRegisteredLabelsAndRejectFabricatedPositions() {
-        assertThat(LabChatEngine.registeredFieldReason(List.of("영상 분석","의료 영상"),List.of(2),null))
+    @Test void fieldsOnlyReasonsUseExactRegisteredLabelsAndDropInventedMedicalGoals() {
+        assertThat(LabChatEngine.registeredFieldReason(List.of("영상 분석","의료 영상"),List.of("의료 영상"),"없는 질병 진단",null))
                 .contains("‘의료 영상’").doesNotContain("진단");
-        assertThatThrownBy(()->LabChatEngine.registeredFieldReason(List.of("영상 분석"),List.of(5),null))
+        assertThatThrownBy(()->LabChatEngine.registeredFieldReason(List.of(),List.of(),"",null))
                 .hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
     }
     @Test void ambiguousReferenceAsksForClarification() {

@@ -34,12 +34,15 @@ class LabChatEngine {
         List<Source> article=articleEvidence(origin);
         var input=new LinkedHashMap<String,Object>();
         input.put("question",question); input.put("entry",origin.entry());
-        if(opened!=null) input.put("openedLab",opened.name());
+        if(opened!=null) input.put("openedLab",Map.of("name",opened.name(),"fields",opened.fields()));
         if(!article.isEmpty()) input.put("articleContext",article.getFirst().excerpt());
         if(previous.plan()!=null) input.put("previousPlan",previous.plan());
         input.put("previousCandidates",previous.lastIds().stream().map(labs::get).filter(Objects::nonNull).map(Lab::name).toList());
         if(origin.entry()==Entry.MYPAGE) input.put("savedPreference",reviews.preference(user));
-        Plan p=claude.call("plan",input,Plan.class);
+        Plan p=opened!=null && previous.plan()==null && origin.entry()==Entry.NEWS &&
+                question.equals("이 기사와 이 연구실은 어떤 연구 분야가 겹쳐?")
+                ? new Plan(Scope.CURRENT,List.of(),"",0,"","기사와 연구실의 연결 분야",List.of(),false,"")
+                : claude.call("plan",input,Plan.class);
         if(p==null || p.scope()==null || p.terms()==null || p.requiredRatings()==null || p.conditions()==null
                 || p.referenceName()==null || p.department()==null || p.terms().size()>24) throw ChatFailure.invalid();
         State pending=new State(p,previous.lastIds());
@@ -58,16 +61,19 @@ class LabChatEngine {
             if(anchor==null) return empty(pending,Status.CLARIFY,"어느 연구실을 기준으로 볼까요?");
         }
         boolean useReviews=p.reviews() || p.scope()==Scope.ENVIRONMENT || !p.requiredRatings().isEmpty();
+        var requiredFacts=p.requiredRatings().isEmpty() ? Map.<Long,ChatReviewEvidence.Facts>of() : reviews.load(labs.keySet());
+        var researchPool=p.requiredRatings().isEmpty() ? labs.values() : labs.values().stream()
+                .filter(l->requiredFacts.containsKey(l.id()) && requiredFacts.get(l.id()).counts().keySet().containsAll(p.requiredRatings())).toList();
         List<Lab> candidates=switch(p.scope()) {
             case CURRENT -> List.of(anchor);
             case PREVIOUS -> anchor==null ? previous.lastIds().stream().map(labs::get).filter(Objects::nonNull).toList()
                     : previous.lastIds().contains(anchor.id()) ? List.of(anchor) : List.of();
             case ENVIRONMENT -> reviews.candidates(user,!p.requiredRatings().isEmpty()).stream().map(labs::get).filter(Objects::nonNull).toList();
-            case SIMILAR,TOPIC -> search.search(labs.values(),p.terms(),p.scope()==Scope.SIMILAR?anchor:null,p.department());
+            case SIMILAR,TOPIC -> search.search(researchPool,p.terms(),p.scope()==Scope.SIMILAR?anchor:null,p.department());
             default -> List.of();
         };
         var eligible=candidates.stream().filter(l->l.department().contains(p.department())).toList();
-        var facts=useReviews?reviews.load(eligible.stream().map(Lab::id).toList()):Map.<Long,ChatReviewEvidence.Facts>of();
+        var facts=!p.requiredRatings().isEmpty()?requiredFacts:useReviews?reviews.load(eligible.stream().map(Lab::id).toList()):Map.<Long,ChatReviewEvidence.Facts>of();
         var packets=new ArrayList<Candidate>();
         for(Lab lab:eligible) {
             var f=facts.get(lab.id());
@@ -105,7 +111,7 @@ class LabChatEngine {
             String reason=c.reason();
             if((p.scope()==Scope.TOPIC || p.scope()==Scope.SIMILAR) && !useReviews &&
                     refs.stream().noneMatch(x->x.kind().equals("LAB_DESCRIPTION"))) {
-                reason=registeredFieldReason(lab.registeredFields(),c.fieldPositions(),p.scope()==Scope.SIMILAR?anchor:null);
+                reason=registeredFieldReason(lab.registeredFields(),p.terms(),c.reason(),p.scope()==Scope.SIMILAR?anchor:null);
             }
             matches.add(new Match(lab.laboratoryId(),lab.name(),reason,refs.stream().map(Source::ref).toList()));
         }
@@ -115,17 +121,27 @@ class LabChatEngine {
     private static String canonical(String name) {
         return LabTopicSearch.normalize(name).replace(" ","").replace("교수님","").replace("교수","").replace("연구실","");
     }
-    static String registeredFieldReason(List<String> fields,List<Integer> positions,Lab reference) {
-        if(positions==null || positions.isEmpty() || positions.size()>3) throw ChatFailure.invalid();
-        List<String> selected=positions.stream().distinct().map(n->{
-            if(n==null || n<1 || n>fields.size()) throw ChatFailure.invalid();
-            return fields.get(n-1);
-        }).toList();
+    static String registeredFieldReason(List<String> fields,List<String> terms,String explanation,Lab reference) {
+        if(fields.isEmpty()) throw ChatFailure.invalid();
+        Map<String,Integer> scores=new LinkedHashMap<>();
+        for(String field:fields) {
+            String label=LabTopicSearch.normalize(field);
+            int score=LabTopicSearch.normalize(explanation).contains(label)?6:0;
+            if(reference!=null && reference.fields().contains(field)) score+=3;
+            for(String term:terms) {
+                String word=LabTopicSearch.normalize(term);
+                if(word.length()>1 && (label.contains(word)||word.contains(label))) score+=2;
+            }
+            scores.put(field,score);
+        }
+        var ranked=scores.entrySet().stream().sorted(Map.Entry.<String,Integer>comparingByValue().reversed()).toList();
+        var selected=ranked.stream().filter(e->e.getValue()>0).limit(3).map(Map.Entry::getKey).toList();
+        if(selected.isEmpty()) return "공개된 등록 분야에는 "+quoteFields(fields.stream().limit(3).toList())+" 등이 있어요.";
         if(reference!=null) {
             var shared=selected.stream().filter(reference.fields()::contains).toList();
             if(!shared.isEmpty()) return "두 연구실 모두 "+quoteFields(shared)+" 분야를 등록했어요.";
         }
-        return "이 연구실의 등록 분야 중 질문과 가까운 항목은 "+quoteFields(selected)+"예요.";
+        return "질문과 관련해 확인할 수 있는 등록 분야는 다음과 같아요. "+quoteFields(selected);
     }
     private static String quoteFields(List<String> fields) {
         return String.join(", ",fields.stream().map(f->"‘"+f+"’").toList());
