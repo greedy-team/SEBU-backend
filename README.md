@@ -2,6 +2,18 @@
 
 학부 연구실 검색 서비스의 백엔드 애플리케이션입니다. Java 21 · Spring Boot · Gradle을 사용합니다.
 
+## SEBU v2 로컬 통합
+
+`codex/sebu-v2-integration`은 뉴스레터 `codex/ai-news`와 마이페이지·챗봇 `codex/mypage-lab-recommendation`의 이력을 모두 포함합니다. 뉴스 수집·요약·분야 매핑·SVG, 선호 기반 후기 추천, 연구실 탐색 챗봇을 같은 로컬 DB에서 사용합니다. 기존 기능 브랜치는 보존합니다.
+
+```powershell
+.\start-ai-local.ps1
+```
+
+전용 `ai-local` 프로필과 루프백 DB를 사용합니다. Swagger는 `http://127.0.0.1:18080/swagger-ui/index.html`입니다. `.env.ai-local`은 Git에서 제외하며, 키를 프론트에 넣지 않습니다. 로컬 QA 로그인과 합성 시연 데이터는 실제 학생 인증·운영 데이터와 구분합니다.
+
+통합 기준, 기능별 커밋과 검증 자료는 SEBU 브레인의 **SEBU 버전 2** 및 **SEBU 버전 2 로컬 개발과 환경 분리** 노트에서 관리합니다. 이 브랜치는 운영 배포를 수행하지 않습니다.
+
 ## 프로젝트 문서
 
 API 계약, 데이터 모델, 크롤링·승격, 실행·배포·로깅 안내는 [SEBU-brain](https://github.com/greedy-team/SEBU-brain)에서 관리합니다.
