@@ -16,6 +16,8 @@ spring:
 
 app:
   auth:
+    local-qa:
+      enabled: true
     csrf:
       allowed-origins:
         - http://localhost:15173

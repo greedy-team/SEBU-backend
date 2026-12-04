@@ -12,7 +12,7 @@ import java.util.Set;
 public final class CookieAccessTokenResolver implements BearerTokenResolver {
     private static final Set<String> ANONYMOUS_AUTH_POSTS = Set.of(
         "/api/v1/auth/sejong/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
-        "/api/v1/auth/recovery");
+        "/api/v1/auth/recovery", "/api/v1/auth/local-qa/login");
 
     @Override
     public String resolve(HttpServletRequest request) {
