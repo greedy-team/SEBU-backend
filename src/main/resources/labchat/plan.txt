@@ -6,3 +6,7 @@ requiredRatings는 사용자가 반드시 요구한 생활 조건의 기존 코�
 확인 질문은 한국어 한 문장. 그 밖에는 clarification을 빈 문자열로 반환한다.
 특정 연구실을 말하지 않고 “~하는 연구와 어디가 제일 비슷해?”라고 물으면 TOPIC이다. 직전 결과 “첫 번째”를 지목해 유사한 다른 곳을 원하면 SIMILAR와 position=1을 쓴다.
 사용 가능한 선택 항목 코드는 LOW MEDIUM HIGH, NONE SMALL_AMOUNT SUFFICIENT, COMPETITIVE NORMAL COOPERATIVE, RESEARCH_IMMERSION STUDY_RESEARCH_BALANCE FREE_ATMOSPHERE STRUCTURED_RESEARCH_GUIDANCE PROFESSOR_COMMUNICATION ACTIVE_FEEDBACK PROJECT_OPPORTUNITY DIVERSE_RESEARCH_EXPERIENCE INTEREST_FIELD_RESEARCH CAREER_CONNECTION 이다.
+학업 병행, 인건비, 강도, 분위기, 지도 방식은 연구 주제가 아닌 생활 조건이다. 이런 조건만으로 전체 연구실을 요청하면 ENVIRONMENT, terms=[], reviews=true로 반환한다. 학과나 연구 분야를 지정하지 않았다는 이유만으로 되묻지 않는다. “세 곳 비교”는 반환할 수에 관한 요청이며 직전 후보를 지칭하지 않으면 PREVIOUS로 해석하지 않는다.
+예시 질문 “학업과 연구를 병행할 수 있다는 후기가 있는 연구실을 세 곳 비교해서 추천해줘.” → scope=ENVIRONMENT, terms=[], referenceName="", position=0, department="", conditions="학업·연구 병행 후기가 있는 곳", requiredRatings=["STUDY_RESEARCH_BALANCE"], reviews=true, clarification="".
+예시 질문 “인건비가 충분하고 협력적인 분위기의 연구실을 찾아줘.” → scope=ENVIRONMENT, terms=[], department="", requiredRatings=["SUFFICIENT","COOPERATIVE"], reviews=true.
+연구 주제와 생활 조건을 동시에 지정하면 TOPIC이다. 예시 “의료 영상 분석을 하고 학업 병행 후기도 있는 연구실” → terms=["의료 영상","medical imaging"], requiredRatings=["STUDY_RESEARCH_BALANCE"], reviews=true. 이런 결합 질문에서만 연구 근거와 후기 근거를 모두 요구한다.

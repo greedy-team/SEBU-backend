@@ -56,6 +56,25 @@ class LabChatEngineTest {
         setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,""));
         assertThat(engine.ask(9,origin,new State(plan,List.of(1L,2L)),"거기랑 비슷한 곳").status()).isEqualTo(Status.CLARIFY);
     }
+    @Test void environmentQueryReturnsThreeCitedLabsWithoutResearchTopicOrDepartment() {
+        var labs=Map.of(1L,lab,2L,new Lab(2,"다른 환경","최","정보","",List.of()),
+                3L,new Lab(3,"병행 환경","김","정보","",List.of()));
+        var p=new Plan(Scope.ENVIRONMENT,List.of(),"",0,"","학업·연구 병행",
+                List.of("STUDY_RESEARCH_BALANCE"),true,"");
+        setup(p);
+        when(db.current()).thenReturn(labs);
+        when(reviews.candidates(9,true)).thenReturn(List.of(1L,2L,3L));
+        var facts=new ChatReviewEvidence.Facts(Map.of("STUDY_RESEARCH_BALANCE",1L),2,List.of());
+        when(reviews.load(any())).thenReturn(Map.of(1L,facts,2L,facts,3L,facts));
+        when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
+                List.of(new Choice(1,"병행 후기가 있어요.",List.of("1-r")),
+                        new Choice(2,"병행 후기가 있어요.",List.of("2-r")),
+                        new Choice(3,"병행 후기가 있어요.",List.of("3-r"))),""));
+        var result=engine.ask(9,origin,State.empty(),"학업과 연구를 병행할 수 있다는 후기가 있는 연구실 세 곳");
+        assertThat(result.matches()).hasSize(3);
+        assertThat(result.sources()).allMatch(s->s.kind().equals("REVIEW_COUNTS"));
+        verifyNoInteractions(search);
+    }
     @Test void similarCanCiteBothLabsAndRechecksTheReferenceIfItChanges() {
         var anchor=new Lab(2,"기준","최","정보","주행 영상",List.of("영상 분석"));
         setup(new Plan(Scope.SIMILAR,List.of("보행자"),"",1,"","",List.of(),false,""));
