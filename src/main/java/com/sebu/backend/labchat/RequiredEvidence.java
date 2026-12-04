@@ -61,12 +61,9 @@ final class RequiredEvidence {
         return field.replaceAll("\\s+","").contains(term.replaceAll("\\s+",""));
     }
 
-    // Reviewed translations for labels registered separately in the catalogue.
-    // Require whole labels on both sides: "분산학습" and "FL" are not safe substitutes.
-    private static final Set<String> FEDERATED_LEARNING_LABELS = Set.of("연합학습", "federated learning");
     private static boolean sameReviewedLabel(String condition, String field) {
-        return FEDERATED_LEARNING_LABELS.contains(LabTopicSearch.normalize(condition).replace("연합 학습","연합학습"))
-                && FEDERATED_LEARNING_LABELS.contains(LabTopicSearch.normalize(field).replace("연합 학습","연합학습"));
+        var labels = RegisteredFieldNames.equivalents(condition);
+        return !labels.isEmpty() && labels.equals(RegisteredFieldNames.equivalents(field));
     }
 
     static List<Match> directFieldMatches(List<Match> matches,List<Criterion> criteria,

@@ -49,6 +49,8 @@ class LabTopicSearch {
             words.addAll(Arrays.asList(normalize(reference.description()).split("[^\\p{L}\\p{N}]+")));
         }
         words.removeIf(w->w.length()<2);
+        var requestedLabels = RegisteredFieldNames.requested(terms);
+        words.addAll(requestedLabels);
         Map<Long,Integer> lexical=new HashMap<>();
         for (Lab lab:eligible) {
             String document=normalize(lab.searchText());
@@ -62,6 +64,12 @@ class LabTopicSearch {
         merge(rank,ids);
         List<Long> semantic=eligible.isEmpty()||query.isBlank()?List.of():vectors.rank(query,eligible);
         merge(rank,semantic);
+        if (!requestedLabels.isEmpty()) {
+            for (Lab lab : eligible) {
+                if (lab.fields().stream().anyMatch(f -> requestedLabels.equals(RegisteredFieldNames.equivalents(f))))
+                    rank.merge(lab.id(), 1.0/61, Double::sum);
+            }
+        }
         com.sebu.backend.global.logging.OperationalLog.labChatSearch(!semantic.isEmpty(),ids.size(),semantic.size());
         return eligible.stream().filter(l->rank.containsKey(l.id()))
                 .sorted(Comparator.<Lab>comparingDouble(l->rank.get(l.id())).reversed().thenComparingLong(Lab::id))

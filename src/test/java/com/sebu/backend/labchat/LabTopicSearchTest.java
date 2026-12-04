@@ -35,4 +35,13 @@ class LabTopicSearchTest {
         when(vectors.rank(anyString(),anyList())).thenReturn(List.of(99L,2L));
         assertThat(search.search(List.of(description,empty),List.of("pedestrian detection"),null,"")).containsExactly(description);
     }
+    @Test void translatedRegisteredFieldRemainsRetrievableWhenSemanticSearchMisses() {
+        var english=new Lab(7,"A","교수","전산","",List.of("Federated Learning"));
+        var korean=new Lab(8,"B","교수","전산","",List.of("연합학습"));
+        var broader=new Lab(9,"C","교수","전산","",List.of("분산학습"));
+        var labs=List.of(english,korean,broader);
+        assertThat(search.search(labs,List.of("연합학습"),korean,"")).containsExactly(english);
+        assertThat(search.search(labs,List.of("Federated","Learning"),english,"")).containsExactly(korean);
+        assertThat(search.search(labs,List.of("FL"),null,"")).isEmpty();
+    }
 }
