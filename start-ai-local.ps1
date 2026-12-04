@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 if (!(Test-Path -LiteralPath '.env.ai-local')) { throw 'Create .env.ai-local from .env.ai-local.example first.' }
 foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot '.env.ai-local'))) {
-    if ($line -match '^(V2_DB_PASSWORD|V2_DB_ROOT_PASSWORD|JWT_SECRET_BASE64|ANTHROPIC_API_KEY|ANTHROPIC_MODEL|NEWS_ENABLED|NEWS_PREVIEW_ENABLED|NEWS_DAILY_IMPORT_ENABLED)=(.*)$') {
+    if ($line -match '^(V2_DB_PASSWORD|V2_DB_ROOT_PASSWORD|JWT_SECRET_BASE64|SEBU_LLM_PROVIDER|OPENAI_API_KEY|OPENAI_MODEL|ANTHROPIC_API_KEY|ANTHROPIC_MODEL|NEWS_ENABLED|NEWS_PREVIEW_ENABLED|NEWS_DAILY_IMPORT_ENABLED)=(.*)$') {
         [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2], 'Process')
     }
 }

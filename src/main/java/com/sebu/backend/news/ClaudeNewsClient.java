@@ -6,10 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.news.NewsModels.Analysis;
 import com.sebu.backend.news.NewsModels.Candidate;
 import com.sebu.backend.news.NewsModels.Result;
-import okhttp3.MediaType;
+import com.sebu.backend.global.ai.StructuredLlm;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
@@ -30,19 +28,17 @@ import java.util.stream.Collectors;
 @Profile("ai-local")
 @ConditionalOnProperty(name = "app.news.enabled", havingValue = "true")
 class ClaudeNewsClient {
-    private static final MediaType JSON = MediaType.get("application/json");
-    private static final String URL = "https://api.anthropic.com/v1/messages";
+    private final StructuredLlm llm;
     private final ObjectMapper json;
-    private final NewsSettings settings;
     private final OkHttpClient http;
     private final String prompt;
     private final String illustrationPrompt;
     private final JsonNode schema;
     private final JsonNode illustrationSchema;
 
-    ClaudeNewsClient(ObjectMapper json, NewsSettings settings) {
+    ClaudeNewsClient(ObjectMapper json, NewsSettings settings, StructuredLlm llm) {
         this.json = json;
-        this.settings = settings;
+        this.llm = llm;
         this.http = new OkHttpClient.Builder()
                 .callTimeout(settings.timeout()).readTimeout(settings.timeout())
                 .followRedirects(false).retryOnConnectionFailure(false).build();
@@ -57,9 +53,8 @@ class ClaudeNewsClient {
     }
 
     void requireConfigured() {
-        if (settings.anthropicApiKey() == null || settings.anthropicApiKey().isBlank()
-                || settings.anthropicModel() == null || settings.anthropicModel().isBlank()) {
-            throw new NewsFailure(HttpStatus.SERVICE_UNAVAILABLE, "NEWS_LLM_UNAVAILABLE", "로컬 백엔드에 ANTHROPIC_API_KEY와 ANTHROPIC_MODEL을 설정해 주세요.");
+        if (!llm.configured()) {
+            throw new NewsFailure(HttpStatus.SERVICE_UNAVAILABLE, "NEWS_LLM_UNAVAILABLE", "로컬 백엔드에 선택한 LLM의 API 키와 모델을 설정해 주세요.");
         }
     }
 
@@ -78,7 +73,7 @@ class ClaudeNewsClient {
                     .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
                     .<Analysis>readValue(completion.text());
             var usage = completion.message().path("usage");
-            return new Result(analysis, completion.message().path("model").asText(settings.anthropicModel()),
+            return new Result(analysis, completion.message().path("model").asText(llm.model()),
                     completion.elapsedMs(), usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong());
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw NewsFailure.invalidAnalysis();
@@ -128,16 +123,11 @@ class ClaudeNewsClient {
         requireConfigured();
         long started = System.nanoTime();
         try {
-            var payload = Map.of("model", settings.anthropicModel(), "max_tokens", maxTokens,
-                    "system", system, "messages", List.of(Map.of("role", "user", "content", json.writeValueAsString(data))),
-                    "output_config", Map.of("format", Map.of("type", "json_schema", "schema", outputSchema)));
-            var request = new Request.Builder().url(URL).header("x-api-key", settings.anthropicApiKey())
-                    .header("anthropic-version", "2023-06-01")
-                    .post(RequestBody.create(json.writeValueAsString(payload), JSON)).build();
+            var request = llm.request(json, system, data, outputSchema, maxTokens);
             try (var response = http.newCall(request).execute()) {
                 if (!response.isSuccessful() || response.body() == null) {
                     throw new NewsFailure(HttpStatus.SERVICE_UNAVAILABLE, "NEWS_LLM_UNAVAILABLE",
-                            "Claude 호출에 실패했습니다. 모델 ID, API 키, 호출 한도와 연결 상태를 확인해 주세요. (HTTP " + response.code() + ")");
+                            "AI 모델 호출에 실패했습니다. 모델 ID, API 키, 호출 한도와 연결 상태를 확인해 주세요. (HTTP " + response.code() + ")");
                 }
                 byte[] bytes = response.body().byteStream().readNBytes(131_073);
                 if (bytes.length > 131_072) throw NewsFailure.invalidAnalysis();
@@ -146,25 +136,19 @@ class ClaudeNewsClient {
                 if (message != null && message.path("usage").path("input_tokens").canConvertToLong()
                         && message.path("usage").path("output_tokens").canConvertToLong()) {
                     var usage = message.path("usage");
-                    onUsage.accept(new Usage(message.path("model").asText(settings.anthropicModel()), elapsed,
+                    onUsage.accept(new Usage(message.path("model").asText(llm.model()), elapsed,
                             usage.path("input_tokens").longValue(), usage.path("output_tokens").longValue()));
                 }
-                if (message == null || !"end_turn".equals(message.path("stop_reason").asText())) {
-                    throw NewsFailure.invalidAnalysis("Claude가 구조화 응답을 정상 종료하지 않았습니다.");
-                }
-                var content = message.path("content");
-                if (!content.isArray() || content.size() != 1 || !"text".equals(content.get(0).path("type").asText())) {
-                    throw NewsFailure.invalidAnalysis();
-                }
-                return new Completion(message, content.get(0).path("text").asText(),
-                        elapsed);
+                String text = llm.completedText(message);
+                if (text == null) throw NewsFailure.invalidAnalysis("모델이 구조화 응답을 완료하지 못했습니다.");
+                return new Completion(message, text, elapsed);
             }
         } catch (InterruptedIOException exception) {
-            throw new NewsFailure(HttpStatus.GATEWAY_TIMEOUT, "NEWS_LLM_TIMEOUT", "Claude 응답 대기 시간이 초과됐습니다.");
+            throw new NewsFailure(HttpStatus.GATEWAY_TIMEOUT, "NEWS_LLM_TIMEOUT", "AI 모델 응답 대기 시간이 초과됐습니다.");
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             throw NewsFailure.invalidAnalysis();
         } catch (IOException exception) {
-            throw new NewsFailure(HttpStatus.SERVICE_UNAVAILABLE, "NEWS_LLM_UNAVAILABLE", "Claude API에 연결하지 못했습니다.");
+            throw new NewsFailure(HttpStatus.SERVICE_UNAVAILABLE, "NEWS_LLM_UNAVAILABLE", "AI 모델 API에 연결하지 못했습니다.");
         }
     }
 

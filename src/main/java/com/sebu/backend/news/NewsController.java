@@ -49,7 +49,7 @@ class NewsController {
         return ApiResponse.success(news.reanalyze(articleId));
     }
 
-    @Operation(summary = "저장된 Claude 추천과 로컬 임베딩 추천 비교",
+    @Operation(summary = "저장된 LLM 추천과 로컬 임베딩 추천 비교",
             description = "기존 요약을 재사용하고 저장된 원문으로 분야를 비교합니다. 기사와 추천 데이터는 갱신하지 않습니다.")
     @PostMapping("/{articleId}/compare-mapping")
     ApiResponse<NewsComparisonService.Comparison> compareMapping(@PathVariable long articleId) {

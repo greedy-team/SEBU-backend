@@ -50,7 +50,7 @@ class NewsService {
         }
         var claim = repository.claim(source);
         if (claim.existing()) return new Imported(claim.id(), source.originalUrl(), true);
-        String stage = "CLAUDE";
+        String stage = "LLM";
         try {
             var candidates = repository.candidates();
             var paragraphs = NewsSource.paragraphsOf(source.body());

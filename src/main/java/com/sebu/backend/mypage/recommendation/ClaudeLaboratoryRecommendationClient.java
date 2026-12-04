@@ -6,10 +6,9 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sebu.backend.global.logging.OperationalLog;
-import okhttp3.MediaType;
+import com.sebu.backend.global.ai.StructuredLlm;
+import org.springframework.beans.factory.annotation.Autowired;
 import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.ClassPathResource;
@@ -30,24 +29,24 @@ import static com.sebu.backend.mypage.recommendation.LaboratoryRecommendationMod
 @Component
 @Profile("ai-local")
 class ClaudeLaboratoryRecommendationClient {
-    private static final MediaType JSON = MediaType.get("application/json");
     static final String PROMPT_VERSION = "lab-review-v5-private";
     private static final int MAX_RESPONSE_BYTES = 65_536;
 
     private final ObjectMapper json;
-    private final String apiKey;
-    private final String model;
+    private final StructuredLlm llm;
     private final OkHttpClient http;
     private final String prompt;
     private final JsonNode schema;
 
-    ClaudeLaboratoryRecommendationClient(ObjectMapper json, @Value("${app.news.anthropic-api-key:}") String apiKey,
-                                          @Value("${app.news.anthropic-model:}") String model,
-                                          @Value("${app.laboratory-recommendation.timeout:45s}") Duration timeout)
-            throws IOException {
+    ClaudeLaboratoryRecommendationClient(ObjectMapper json, String apiKey, String model, Duration timeout) throws IOException {
+        this(json, new StructuredLlm("anthropic", "", "", apiKey, model), timeout);
+    }
+
+    @Autowired
+    ClaudeLaboratoryRecommendationClient(ObjectMapper json, StructuredLlm llm,
+            @Value("${app.laboratory-recommendation.timeout:45s}") Duration timeout) throws IOException {
         this.json = json;
-        this.apiKey = apiKey;
-        this.model = model;
+        this.llm = llm;
         http = new OkHttpClient.Builder().callTimeout(timeout).readTimeout(timeout)
                 .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
         prompt = new ClassPathResource("mypage/lab-recommendation-prompt.txt").getContentAsString(StandardCharsets.UTF_8);
@@ -73,16 +72,11 @@ class ClaudeLaboratoryRecommendationClient {
     }
 
     ModelAnswer select(Selection selection, List<CandidateInput> candidates) {
-        if (apiKey.isBlank() || model.isBlank()) throw LaboratoryRecommendationFailure.unavailable();
+        if (!llm.configured()) throw LaboratoryRecommendationFailure.unavailable();
         long started = System.nanoTime();
         try {
-            var payload = Map.of("model", model, "max_tokens", 2400, "system", prompt,
-                    "messages", List.of(Map.of("role", "user", "content",
-                            json.writeValueAsString(Map.of("preference", selection, "candidates", candidates)))),
-                    "output_config", Map.of("format", Map.of("type", "json_schema", "schema", schema)));
-            var request = new Request.Builder().url("https://api.anthropic.com/v1/messages")
-                    .header("x-api-key", apiKey).header("anthropic-version", "2023-06-01")
-                    .post(RequestBody.create(json.writeValueAsString(payload), JSON)).build();
+            var request = llm.request(json, prompt, Map.of("preference", selection, "candidates", candidates),
+                    schema, 2400);
             try (var response = http.newCall(request).execute()) {
                 if (response.code() == 429) throw rateLimited(response.header("Retry-After"));
                 if (!response.isSuccessful() || response.body() == null) {
@@ -91,23 +85,17 @@ class ClaudeLaboratoryRecommendationClient {
                 byte[] bytes = response.body().byteStream().readNBytes(MAX_RESPONSE_BYTES + 1);
                 if (bytes.length > MAX_RESPONSE_BYTES) throw LaboratoryRecommendationFailure.invalid();
                 JsonNode message = json.readTree(bytes);
-                if (message == null || !"end_turn".equals(message.path("stop_reason").asText())) {
-                    throw LaboratoryRecommendationFailure.invalid();
-                }
-                JsonNode content = message.path("content");
-                if (!content.isArray() || content.size() != 1 || !"text".equals(content.get(0).path("type").asText())
-                        || !content.get(0).path("text").isTextual()) {
-                    throw LaboratoryRecommendationFailure.invalid();
-                }
+                String text = llm.completedText(message);
+                if (text == null) throw LaboratoryRecommendationFailure.invalid();
                 var answer = json.readerFor(GroundedLaboratoryAnswer.class)
                         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
                         .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                         .with(DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES)
                         .with(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
                         .without(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                        .<GroundedLaboratoryAnswer>readValue(content.get(0).path("text").textValue());
+                        .<GroundedLaboratoryAnswer>readValue(text);
                 JsonNode usage = message.path("usage");
-                OperationalLog.laboratoryRecommendationModel(message.path("model").asText(model), PROMPT_VERSION,
+                OperationalLog.laboratoryRecommendationModel(message.path("model").asText(llm.model()), PROMPT_VERSION,
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
                         usage.path("input_tokens").asLong(), usage.path("output_tokens").asLong());
                 if (answer == null) throw LaboratoryRecommendationFailure.invalid();

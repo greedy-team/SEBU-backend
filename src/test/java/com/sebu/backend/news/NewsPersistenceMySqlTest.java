@@ -223,7 +223,7 @@ class NewsPersistenceMySqlTest {
     }
 
     private static NewsRepository repository() {
-        return new NewsRepository(jdbc, new ObjectMapper(), new NewsSettings("", "", Duration.ofSeconds(45), false),
+        return new NewsRepository(jdbc, new ObjectMapper(), new NewsSettings(Duration.ofSeconds(45), false),
                 mock(LaboratoryResearchFieldRepository.class));
     }
 
