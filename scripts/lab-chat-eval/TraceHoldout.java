@@ -1,6 +1,7 @@
 package com.sebu.backend.labchat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sebu.backend.global.ai.StructuredLlm;
 import com.sebu.backend.mypage.recommendation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -37,11 +38,17 @@ public class TraceHoldout {
         repo.setAccessible(true);
         var reviews=(ChatReviewEvidence)ctor.newInstance(repo.newInstance(jdbc,new NamedParameterJdbcTemplate(ds),json),
                 new LaboratoryPreferenceService(null,jdbc,Clock.systemUTC()));
+        var llm=new StructuredLlm(env.getProperty("SEBU_LLM_PROVIDER","openai"),
+                env.getProperty("OPENAI_API_KEY",""),env.getProperty("OPENAI_MODEL","gpt-5.4-mini-2026-03-17"),
+                env.getProperty("ANTHROPIC_API_KEY",""),env.getProperty("ANTHROPIC_MODEL",""));
+        if (!llm.configured()) throw new IllegalArgumentException("Set the selected provider's API key and model in the local environment file");
         var results=new ArrayList<Map<String,Object>>();
         for (var q:json.readTree(Path.of(args[2]).toFile())) {
             var trace=new LinkedHashMap<String,Object>();
             trace.put("id",q.get("id").intValue());
-            var claude=new ChatClaude(json,env.getProperty("ANTHROPIC_API_KEY"),env.getProperty("ANTHROPIC_MODEL")) {
+            trace.put("provider",env.getProperty("SEBU_LLM_PROVIDER","openai"));
+            trace.put("model",llm.model());
+            var claude=new ChatClaude(json,llm) {
                 @Override <T> T call(String stage,Object input,Class<T> type) {
                     trace.put("lastModelStage",stage);
                     T result=super.call(stage,input,type);
