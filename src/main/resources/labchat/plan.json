@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "properties": {
+    "scope": {
+      "type": "string",
+      "enum": [
+        "TOPIC",
+        "SIMILAR",
+        "CURRENT",
+        "PREVIOUS",
+        "ENVIRONMENT",
+        "CLARIFY"
+      ]
+    },
+    "terms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "referenceName": {
+      "type": "string"
+    },
+    "position": {
+      "type": "integer"
+    },
+    "department": {
+      "type": "string"
+    },
+    "conditions": {
+      "type": "string"
+    },
+    "requiredRatings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "reviews": {
+      "type": "boolean"
+    },
+    "clarification": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "scope",
+    "terms",
+    "referenceName",
+    "position",
+    "department",
+    "conditions",
+    "requiredRatings",
+    "reviews",
+    "clarification"
+  ],
+  "additionalProperties": false
+}

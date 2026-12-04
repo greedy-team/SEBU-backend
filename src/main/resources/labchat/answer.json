@@ -1,0 +1,48 @@
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "ANSWERED",
+        "CLARIFY",
+        "INSUFFICIENT_EVIDENCE"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "laboratoryId": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "laboratoryId",
+          "reason",
+          "evidenceRefs"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "clarification": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "status",
+    "choices",
+    "clarification"
+  ],
+  "additionalProperties": false
+}

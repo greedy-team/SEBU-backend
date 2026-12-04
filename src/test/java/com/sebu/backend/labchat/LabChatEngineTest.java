@@ -1,0 +1,58 @@
+package com.sebu.backend.labchat;
+
+import com.sebu.backend.mypage.recommendation.ChatReviewEvidence;
+import org.junit.jupiter.api.Test;
+import java.util.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static com.sebu.backend.labchat.LabChatModels.*;
+import static com.sebu.backend.labchat.LabCatalog.Lab;
+
+class LabChatEngineTest {
+    final LabCatalog db=mock(LabCatalog.class);
+    final LabTopicSearch search=mock(LabTopicSearch.class);
+    final ChatReviewEvidence reviews=mock(ChatReviewEvidence.class);
+    final ChatClaude claude=mock(ChatClaude.class);
+    final LabChatEngine engine=new LabChatEngine(db,search,reviews,claude,false,true);
+    final Origin origin=new Origin(Entry.SEARCH,null,null);
+    final Lab lab=new Lab(1,"영상","박","정보","보행자 인식",List.of());
+    final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"");
+    void setup(Plan p) {
+        when(db.current()).thenReturn(Map.of(1L,lab));
+        when(claude.call(eq("plan"),any(),eq(Plan.class))).thenReturn(p);
+        when(search.search(any(),any(),any(),any())).thenReturn(List.of(lab));
+    }
+    void decide(long id,String ref) {
+        when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
+                List.of(new Choice(id,"소개에 보행자 인식이 있어요.",List.of(ref))),""));
+    }
+    @Test void noReviewNeededAndModifiedDescriptionInvalidatesCitedAnswer() {
+        setup(plan);decide(1,"1-d");
+        var result=engine.ask(9,origin,State.empty(),"보행자 연구는?");
+        engine.verify(origin,result);
+        verifyNoInteractions(reviews);
+        when(db.current()).thenReturn(Map.of(1L,new Lab(1,"영상","박","정보","다른 분야",List.of())));
+        assertThatThrownBy(()->engine.verify(origin,result)).hasFieldOrPropertyWithValue("code","CHAT_CHANGED");
+    }
+    @Test void rejectsInventedIdForeignCitationOrOnlyMetadata() {
+        setup(plan);
+        for(var c:List.of(new Choice(99,"",List.of("1-d")),new Choice(1,"",List.of("2-d")),new Choice(1,"",List.of("1-i")))) {
+            decide(c.laboratoryId(),c.evidenceRefs().getFirst());
+            assertThatThrownBy(()->engine.ask(9,origin,State.empty(),"보행자")).hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
+        }
+    }
+    @Test void mandatoryReviewConditionAbsentAbstainsBeforeAnswerCall() {
+        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,""));
+        assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
+        verify(claude,never()).call(eq("answer"),any(),any());
+    }
+    @Test void ambiguousReferenceAsksForClarification() {
+        setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,""));
+        assertThat(engine.ask(9,origin,new State(plan,List.of(1L,2L)),"거기랑 비슷한 곳").status()).isEqualTo(Status.CLARIFY);
+    }
+    @Test void newsMustHavePublicArticleFieldForThisLab() {
+        setup(plan);
+        assertThatThrownBy(()->engine.ask(9,new Origin(Entry.NEWS,3L,1L),State.empty(),"연결점")).hasFieldOrPropertyWithValue("code","CHAT_NOT_FOUND");
+        verifyNoInteractions(claude);
+    }
+}
