@@ -82,7 +82,9 @@ class LabChatEngine {
                     p.scope()==Scope.SIMILAR?LabTopicSearch.referenceForQuestion(anchor,question):null,p.department());
             default -> List.of();
         };
-        var eligible=candidates.stream().filter(l->l.department().contains(p.department())).toList();
+        String explicitField=RequiredEvidence.explicitRegisteredField(question,labs.values());
+        var eligible=candidates.stream().filter(l->l.department().contains(p.department()))
+                .filter(l->explicitField.isEmpty() || l.fields().stream().anyMatch(f->RequiredEvidence.sameField(explicitField,f))).toList();
         var facts=!p.requiredRatings().isEmpty()?requiredFacts:useReviews?reviews.load(eligible.stream().map(Lab::id).toList()):Map.<Long,ChatReviewEvidence.Facts>of();
         var packets=new ArrayList<Candidate>();
         for(Lab lab:eligible) {
@@ -112,7 +114,7 @@ class LabChatEngine {
             proposed.put(candidate.laboratoryId(),candidate.sources());
             registeredFields.put(candidate.laboratoryId(),candidate.registeredFields());
         }
-        var verified=RequiredEvidence.verify(claude,question,p.requiredCriteria(),proposed,registeredFields);
+        var verified=RequiredEvidence.verify(claude,question,p,explicitField,proposed,registeredFields);
         var matches=new ArrayList<Match>();
         var cited=new LinkedHashSet<Source>();
         var ids=new LinkedHashSet<Long>();
@@ -123,7 +125,7 @@ class LabChatEngine {
             allowedSources.addAll(referenceSources);
             var refs=new LinkedHashSet<>(c.evidenceRefs().stream().map(ref->allowedSources.stream()
                     .filter(x->x.ref().equals(ref)).findFirst().orElseThrow(ChatFailure::invalid)).toList());
-            if(!p.requiredCriteria().isEmpty() && !verified.containsKey(lab.laboratoryId())) continue;
+            if(!verified.containsKey(lab.laboratoryId())) continue;
             if((p.scope()==Scope.TOPIC||p.scope()==Scope.SIMILAR) && refs.stream().noneMatch(x->x.laboratoryId()==lab.laboratoryId()
                     && (x.kind().equals("RESEARCH_FIELD")||x.kind().equals("LAB_DESCRIPTION")))) throw ChatFailure.invalid();
             if((p.scope()==Scope.ENVIRONMENT || (p.scope()==Scope.CURRENT && useReviews) || !p.requiredRatings().isEmpty())
@@ -131,6 +133,7 @@ class LabChatEngine {
             if(origin.entry()==Entry.NEWS && p.scope()==Scope.CURRENT && !useReviews && !article.isEmpty()
                     && question.contains("기사") && refs.stream().noneMatch(x->x.kind().equals("ARTICLE_FIELD"))) throw ChatFailure.invalid();
             refs.addAll(verified.getOrDefault(lab.laboratoryId(),List.of()));
+            if(!explicitField.isEmpty()) lab.sources().stream().filter(s->s.kind().equals("RESEARCH_FIELD")).forEach(refs::add);
             if(!p.requiredRatings().isEmpty()) lab.sources().stream().filter(s->s.kind().equals("REVIEW_COUNTS")).forEach(refs::add);
             cited.addAll(refs);
             String reason=c.reason();

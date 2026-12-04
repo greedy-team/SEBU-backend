@@ -9,6 +9,60 @@ import static com.sebu.backend.labchat.LabChatModels.*;
 import static com.sebu.backend.labchat.LabCatalog.Lab;
 
 class LabChatEngineTest {
+    private static EvidenceAudit completeAudit(List<Proof> proofs) {
+        return new EvidenceAudit(proofs,List.of());
+    }
+
+    static final String COMBINED = "디지털 건축도면을 등록했고 공개 후기에 지도 피드백이 활발했다고 적힌 곳만 원해.";
+    final Lab registered=new Lab(2,"건축","이","건축","",List.of("디지털 건축도면"));
+    final ChatReviewEvidence.Facts feedback=new ChatReviewEvidence.Facts(Map.of("ACTIVE_FEEDBACK",1L),1,List.of());
+
+    private void feedbackOnlyPlan() {
+        setup(new Plan(Scope.ENVIRONMENT,List.of(),"",0,"","디지털 건축도면 등록, 활발한 지도 피드백",
+                List.of("ACTIVE_FEEDBACK"),true,"",List.of()));
+        when(db.current()).thenReturn(Map.of(1L,lab,2L,registered));
+        when(reviews.candidates(9,true)).thenReturn(List.of(1L,2L));
+    }
+
+    @Test void blocksQuestion23WhenOnlySeparateLabsHaveTheTwoFacts() {
+        feedbackOnlyPlan();
+        when(reviews.load(any())).thenReturn(Map.of(1L,feedback));
+        var result=engine.ask(9,origin,State.empty(),COMBINED);
+        assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
+        assertThat(result.matches()).isEmpty();
+        verify(claude,never()).call(eq("answer"),any(),any());
+    }
+
+    @Test void acceptsBothFactsOnOneLabAndRechecksItsRegisteredField() {
+        feedbackOnlyPlan();
+        when(reviews.load(any())).thenReturn(Map.of(1L,feedback,2L,feedback));
+        decide(2,"2-r");
+        var result=engine.ask(9,origin,State.empty(),COMBINED);
+        assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(2L);
+        assertThat(result.sources()).extracting(Source::ref).containsExactlyInAnyOrder("2-r","2-f");
+        when(db.current()).thenReturn(Map.of(2L,new Lab(2,registered.name(),"이","건축","",List.of())));
+        assertThatThrownBy(()->engine.verify(origin,result)).hasFieldOrPropertyWithValue("code","CHAT_CHANGED");
+    }
+
+    @Test void missingOriginalRequirementBlocksEvenWhenPlanHasNoCriteria() {
+        feedbackOnlyPlan();
+        when(reviews.load(any())).thenReturn(Map.of(1L,feedback));
+        decide(1,"1-r");
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(
+                new EvidenceAudit(List.of(),List.of("학회 참가 후기도 필수")));
+        var result=engine.ask(9,origin,State.empty(),"지도 피드백과 학회 참가 후기도 모두 필수야.");
+        assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
+        assertThat(result.matches()).isEmpty();
+        assertThat(result.sources()).isEmpty();
+    }
+
+    @Test void alternativesDoNotActivateTheMandatoryRegistrationGate() {
+        feedbackOnlyPlan();
+        when(reviews.load(any())).thenReturn(Map.of(1L,feedback));
+        decide(1,"1-r");
+        var result=engine.ask(9,origin,State.empty(),"디지털 건축도면을 등록했거나 활발한 피드백 후기가 있으면 돼.");
+        assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(1L);
+    }
     final LabCatalog db=mock(LabCatalog.class);
     final LabTopicSearch search=mock(LabTopicSearch.class);
     final ChatReviewEvidence reviews=mock(ChatReviewEvidence.class);
@@ -19,7 +73,7 @@ class LabChatEngineTest {
     final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식",List.of())));
     void setup(Plan p) {
         when(db.current()).thenReturn(Map.of(1L,lab));
-        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
         when(claude.call(eq("plan"),any(),eq(Plan.class))).thenReturn(p);
         when(search.search(any(),any(),any(),any())).thenReturn(List.of(lab));
     }
@@ -74,7 +128,7 @@ class LabChatEngineTest {
         when(search.search(any(),any(),any(),any())).thenReturn(List.of(lab,other));
         when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,List.of(
                 new Choice(2,"영상",List.of("2-d")),new Choice(1,"보행자",List.of("1-d"))),"두 곳을 비교하세요."));
-        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(
                 new Proof(2,0,"1-d","보행자 인식"),new Proof(2,0,"2-d","없는 문구"),new Proof(1,0,"1-d","보행자 인식"))));
         var result=engine.ask(9,origin,State.empty(),"보행자 인식");
         assertThat(result.state().lastIds()).containsExactly(1L);
@@ -86,9 +140,9 @@ class LabChatEngineTest {
         var condition=new Criterion(EvidenceKind.RESEARCH,"공급망 관리",List.of("supply chain management"));
         var broad=new Source("1-f","RESEARCH_FIELD",1,"구매 관리, 공급망 위험");
         var exact=new Source("2-f","RESEARCH_FIELD",2,"supply chain management");
-        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(
                 new Proof(1,0,"1-f",broad.excerpt()),new Proof(2,0,"2-f",exact.excerpt()))));
-        assertThat(RequiredEvidence.verify(claude,"공급망 관리",List.of(condition),Map.of(1L,List.of(broad),2L,List.of(exact)),
+        assertThat(RequiredEvidence.verify(claude,"공급망 관리",new Plan(Scope.TOPIC,List.of(),"",0,"","",List.of(),false,"",List.of(condition)),"",Map.of(1L,List.of(broad),2L,List.of(exact)),
                 Map.of(1L,List.of("구매 관리","공급망 위험"),2L,List.of("supply chain management"))))
                 .containsOnlyKeys(2L);
     }
@@ -154,7 +208,7 @@ class LabChatEngineTest {
         assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(1L);
         engine.verify(origin,result);
         when(db.current()).thenReturn(Map.of(1L,lab));
-        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
         assertThatThrownBy(()->engine.verify(origin,result)).hasFieldOrPropertyWithValue("code","CHAT_CHANGED");
     }
     @Test void newsMustHavePublicArticleFieldForThisLab() {

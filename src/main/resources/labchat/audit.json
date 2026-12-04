@@ -10,7 +10,7 @@
     },
     "required":["laboratoryId","criterionIndex","ref","quote"],
     "additionalProperties":false
-  }}},
-  "required":["proofs"],
+  }},"uncoveredMandatoryConditions":{"type":"array","items":{"type":"string"}}},
+  "required":["proofs","uncoveredMandatoryConditions"],
   "additionalProperties":false
 }

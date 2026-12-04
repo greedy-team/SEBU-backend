@@ -17,7 +17,7 @@ final class LabChatModels {
     enum EvidenceKind { RESEARCH, REVIEW }
     record Criterion(EvidenceKind kind, String condition, List<String> equivalents) {}
     record Proof(long laboratoryId, int criterionIndex, String ref, String quote) {}
-    record EvidenceAudit(List<Proof> proofs) {}
+    record EvidenceAudit(List<Proof> proofs, List<String> uncoveredMandatoryConditions) {}
     record Plan(Scope scope, List<String> terms, String referenceName, int position,
                 String department, String conditions, List<String> requiredRatings, boolean reviews,
                 String clarification, List<Criterion> requiredCriteria) {}

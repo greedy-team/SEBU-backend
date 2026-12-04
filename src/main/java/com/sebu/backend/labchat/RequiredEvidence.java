@@ -9,14 +9,35 @@ import static com.sebu.backend.labchat.LabChatModels.*;
 final class RequiredEvidence {
     private RequiredEvidence() {}
 
-    static Map<Long,List<Source>> verify(ChatClaude claude, String question, List<Criterion> criteria,
+    // Only an affirmative registration clause naming an entire catalogue label is
+    // resolved here. Other phrasing goes through the independent question audit.
+    private static final Pattern REGISTERED_AND = Pattern.compile(
+            "^(.+?)(?:을|를)\\s*(?:연구\\s*분야로\\s*)?등록(?:했고|하고|했으며|하였고|하였으며)\\s*[,，]?\\s*(?=\\S)");
+
+    static String explicitRegisteredField(String question, Collection<LabCatalog.Lab> labs) {
+        String text = LabTopicSearch.normalize(question);
+        var clause = REGISTERED_AND.matcher(text);
+        if (!clause.find() || text.contains("둘 중") || text.contains("하나만") || text.contains("중 하나")) return "";
+        String field = clause.group(1).strip();
+        return labs.stream().flatMap(lab -> lab.fields().stream())
+                .anyMatch(label -> sameField(field, label)) ? field : "";
+    }
+
+    static boolean sameField(String field, String label) {
+        return LabTopicSearch.normalize(label).replace(" ", "").equals(field.replace(" ", ""))
+                || sameReviewedLabel(field, label);
+    }
+
+    static Map<Long,List<Source>> verify(ChatClaude claude, String question, Plan plan, String explicitField,
                                          Map<Long,List<Source>> candidates, Map<Long,List<String>> registeredFields) {
-        if(criteria.isEmpty()) return Map.of();
+        var criteria = plan.requiredCriteria();
         // Proposed retrieval synonyms can be broader than the student's requirement.
         var checks=criteria.stream().map(c->Map.of("kind",c.kind().name(),"condition",c.condition())).toList();
         var audit=claude.call("audit",Map.of("question",question,"criteria",checks,"candidates",candidates,
-                "registeredFields",registeredFields),EvidenceAudit.class);
-        if(audit==null || audit.proofs()==null) throw ChatFailure.invalid();
+                "registeredFields",registeredFields,"requiredRatings",plan.requiredRatings(),
+                "department",plan.department(),"explicitRegisteredField",explicitField),EvidenceAudit.class);
+        if(audit==null || audit.proofs()==null || audit.uncoveredMandatoryConditions()==null) throw ChatFailure.invalid();
+        if(!audit.uncoveredMandatoryConditions().isEmpty()) return Map.of();
         Map<Long,Map<Integer,Source>> supported=new LinkedHashMap<>();
         for(Proof proof:audit.proofs()) {
             if(proof==null || proof.criterionIndex()<0 || proof.criterionIndex()>=criteria.size()
@@ -34,6 +55,7 @@ final class RequiredEvidence {
             }
         }
         Map<Long,List<Source>> verified=new LinkedHashMap<>();
+        if(criteria.isEmpty()) candidates.keySet().forEach(id -> verified.put(id,List.of()));
         supported.forEach((id,byCriterion)->{
             if(byCriterion.size()==criteria.size()) verified.put(id,byCriterion.values().stream().distinct().toList());
         });
