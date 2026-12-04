@@ -93,6 +93,18 @@ public final class OperationalLog {
         return route;
     }
 
+    public static void labChatCall(String stage, String model, String outcome, long started, long input, long output) {
+        String safeModel = model != null && model.matches("claude-[a-zA-Z0-9._-]{1,80}") ? model : "unknown";
+        emit(Level.INFO, "lab_chat.model.completed", Map.of("stage", code(stage), "model", safeModel,
+                "promptVersion", "lab-chat-v1", "outcome", code(outcome), "durationMs", (System.nanoTime()-started)/1000000,
+                "inputTokens", input, "outputTokens", output), null);
+    }
+
+    public static void labChatSearch(boolean vectorAvailable, int lexicalCount, int vectorCount) {
+        emit(Level.INFO, "lab_chat.search.completed", Map.of("mode", vectorAvailable ? "HYBRID" : "LEXICAL",
+                "lexicalCount", lexicalCount, "vectorCount", vectorCount), null);
+    }
+
     private static String method(HttpServletRequest request) {
         return switch (request.getMethod()) {
             case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE" -> request.getMethod();

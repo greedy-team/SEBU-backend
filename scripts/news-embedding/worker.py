@@ -79,7 +79,8 @@ class FieldRanker:
         self.catalog = catalog
         return round((perf_counter() - started) * 1000)
 
-    def rank(self, title, body, catalog):
+    def rank(self, title, body, catalog, limit=3, threshold=None):
+        threshold = self.minimum_score if threshold is None else threshold
         catalog_ms = self._index_catalog(catalog)
         started = perf_counter()
         header = self.tokenizer.encode(f"query: {title}\n", add_special_tokens=False).ids[:80]
@@ -96,7 +97,7 @@ class FieldRanker:
         return {
             "model": MODEL,
             "revision": REVISION,
-            "minimumScore": self.minimum_score,
+            "minimumScore": threshold,
             "candidateCount": len(catalog),
             "catalogSha256": self.catalog_sha256,
             "catalogBuildMs": catalog_ms,
@@ -104,14 +105,14 @@ class FieldRanker:
             "articleChunks": len(chunks),
             "matches": [
                 {"id": catalog[index][0], "score": round(float(scores[index]), 6)}
-                for index in order[:3] if scores[index] >= self.minimum_score
+                for index in order[:limit] if scores[index] >= threshold
             ],
         }
 
 
 class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path != "/rank":
+        if self.path not in ("/rank", "/rank-labs"):
             self._reply(404, {"error": "Unknown route"})
             return
         if self.headers.get_content_type() != "application/json":
@@ -131,7 +132,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError):
             self._reply(400, {"error": "Invalid rank request"})
             return
-        self._reply(200, self.server.ranker.rank(title, body, catalog))
+        options = {"limit": 20, "threshold": -1} if self.path == "/rank-labs" else {}
+        self._reply(200, self.server.ranker.rank(title, body, catalog, **options))
 
     def _reply(self, status, value):
         data = json.dumps(value, allow_nan=False).encode("utf-8")
