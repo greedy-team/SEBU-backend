@@ -21,7 +21,7 @@ final class LabChatModels {
     record Match(long laboratoryId, String name, String reason, List<String> evidenceRefs) {}
     record Response(UUID sessionId, int turn, Status status, String answer, List<Match> matches,
                     List<Source> sources, String clarification) {}
-    record Choice(long laboratoryId, String reason, List<String> evidenceRefs) {}
+    record Choice(long laboratoryId, String reason, List<String> evidenceRefs, List<Integer> fieldPositions) {}
     record Decision(Status status, List<Choice> choices, String clarification) {}
     record State(Plan plan, List<Long> lastIds) {
         static State empty() { return new State(null, List.of()); }

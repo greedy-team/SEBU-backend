@@ -14,6 +14,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "fieldPositions": { "type": "array", "items": { "type": "integer" } },
           "laboratoryId": {
             "type": "integer"
           },
@@ -28,6 +29,7 @@
           }
         },
         "required": [
+          "fieldPositions",
           "laboratoryId",
           "reason",
           "evidenceRefs"

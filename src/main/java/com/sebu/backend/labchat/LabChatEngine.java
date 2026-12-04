@@ -23,7 +23,7 @@ class LabChatEngine {
         this.catalog=catalog; this.search=search; this.reviews=reviews; this.claude=claude; this.preview=preview; this.newsEnabled=newsEnabled;
     }
     record Result(State state, Status status, List<Match> matches, List<Source> sources, String clarification) {}
-    private record Candidate(long laboratoryId,String name,List<Source> sources) {}
+    private record Candidate(long laboratoryId,String name,List<String> registeredFields,List<Source> sources) {}
     private Result empty(State state, Status status, String clarification) {
         return new Result(state,status,List.of(),List.of(),clarification);
     }
@@ -74,7 +74,7 @@ class LabChatEngine {
             if(p.scope()==Scope.CURRENT && useReviews && f==null) continue;
             if(!p.requiredRatings().isEmpty() && (f==null || !f.counts().keySet().containsAll(p.requiredRatings()))) continue;
             var sources=sources(lab,f,article);
-            packets.add(new Candidate(lab.id(),lab.name(),sources));
+            packets.add(new Candidate(lab.id(),lab.name(),lab.fields(),sources));
             if(packets.size()==10) break;
         }
         if(packets.isEmpty()) return empty(pending,Status.INSUFFICIENT_EVIDENCE,
@@ -102,13 +102,33 @@ class LabChatEngine {
             if(origin.entry()==Entry.NEWS && p.scope()==Scope.CURRENT && !useReviews && !article.isEmpty()
                     && question.contains("기사") && refs.stream().noneMatch(x->x.kind().equals("ARTICLE_FIELD"))) throw ChatFailure.invalid();
             cited.addAll(refs);
-            matches.add(new Match(lab.laboratoryId(),lab.name(),c.reason(),refs.stream().map(Source::ref).toList()));
+            String reason=c.reason();
+            if((p.scope()==Scope.TOPIC || p.scope()==Scope.SIMILAR) && !useReviews &&
+                    refs.stream().noneMatch(x->x.kind().equals("LAB_DESCRIPTION"))) {
+                reason=registeredFieldReason(lab.registeredFields(),c.fieldPositions(),p.scope()==Scope.SIMILAR?anchor:null);
+            }
+            matches.add(new Match(lab.laboratoryId(),lab.name(),reason,refs.stream().map(Source::ref).toList()));
         }
         return new Result(new State(p,List.copyOf(ids)),Status.ANSWERED,List.copyOf(matches),List.copyOf(cited),answer.clarification());
     }
 
     private static String canonical(String name) {
         return LabTopicSearch.normalize(name).replace(" ","").replace("교수님","").replace("교수","").replace("연구실","");
+    }
+    static String registeredFieldReason(List<String> fields,List<Integer> positions,Lab reference) {
+        if(positions==null || positions.isEmpty() || positions.size()>3) throw ChatFailure.invalid();
+        List<String> selected=positions.stream().distinct().map(n->{
+            if(n==null || n<1 || n>fields.size()) throw ChatFailure.invalid();
+            return fields.get(n-1);
+        }).toList();
+        if(reference!=null) {
+            var shared=selected.stream().filter(reference.fields()::contains).toList();
+            if(!shared.isEmpty()) return "두 연구실 모두 "+quoteFields(shared)+" 분야를 등록했어요.";
+        }
+        return "이 연구실의 등록 분야 중 질문과 가까운 항목은 "+quoteFields(selected)+"예요.";
+    }
+    private static String quoteFields(List<String> fields) {
+        return String.join(", ",fields.stream().map(f->"‘"+f+"’").toList());
     }
     private List<Source> articleEvidence(Origin origin) {
         if(origin.entry()!=Entry.NEWS) return List.of();

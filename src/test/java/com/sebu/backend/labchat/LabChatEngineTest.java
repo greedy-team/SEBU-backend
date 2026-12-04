@@ -24,7 +24,7 @@ class LabChatEngineTest {
     }
     void decide(long id,String ref) {
         when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
-                List.of(new Choice(id,"소개에 보행자 인식이 있어요.",List.of(ref))),""));
+                List.of(new Choice(id,"소개에 보행자 인식이 있어요.",List.of(ref),List.of())),""));
     }
     @Test void noReviewNeededAndModifiedDescriptionInvalidatesCitedAnswer() {
         setup(plan);decide(1,"1-d");
@@ -36,7 +36,7 @@ class LabChatEngineTest {
     }
     @Test void rejectsInventedIdForeignCitationOrOnlyMetadata() {
         setup(plan);
-        for(var c:List.of(new Choice(99,"",List.of("1-d")),new Choice(1,"",List.of("2-d")),new Choice(1,"",List.of("1-i")))) {
+        for(var c:List.of(new Choice(99,"",List.of("1-d"),List.of()),new Choice(1,"",List.of("2-d"),List.of()),new Choice(1,"",List.of("1-i"),List.of()))) {
             decide(c.laboratoryId(),c.evidenceRefs().getFirst());
             assertThatThrownBy(()->engine.ask(9,origin,State.empty(),"보행자")).hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
         }
@@ -45,6 +45,12 @@ class LabChatEngineTest {
         setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,""));
         assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         verify(claude,never()).call(eq("answer"),any(),any());
+    }
+    @Test void fieldsOnlyReasonsUseExactRegisteredLabelsAndRejectFabricatedPositions() {
+        assertThat(LabChatEngine.registeredFieldReason(List.of("영상 분석","의료 영상"),List.of(2),null))
+                .contains("‘의료 영상’").doesNotContain("진단");
+        assertThatThrownBy(()->LabChatEngine.registeredFieldReason(List.of("영상 분석"),List.of(5),null))
+                .hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
     }
     @Test void ambiguousReferenceAsksForClarification() {
         setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,""));
