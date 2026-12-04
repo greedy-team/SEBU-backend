@@ -100,6 +100,15 @@ class LabChatEngineTest {
         assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         assertThat(result.matches()).isEmpty();
     }
+    @Test void broaderPlannerSynonymCannotCompeteWithExplicitCatalogTerm() {
+        var labs=Map.of(1L,new Lab(1,"A","A","A","",List.of("소음 제어 (noise control)")),
+                2L,new Lab(2,"B","B","B","",List.of("음향학")),
+                3L,new Lab(3,"C","C","C","",List.of("noise control")));
+        var choices=List.of(new Match(1,"A","",List.of("1-f")),new Match(2,"B","",List.of("2-f")),new Match(3,"C","",List.of("3-f")));
+        var criterion=new Criterion(EvidenceKind.RESEARCH,"소음제어",List.of("음향학","noise control"));
+        assertThat(RequiredEvidence.directFieldMatches(choices,List.of(criterion),labs))
+                .extracting(Match::laboratoryId).containsExactly(1L,3L);
+    }
     @Test void environmentQueryReturnsThreeCitedLabsWithoutResearchTopicOrDepartment() {
         var labs=Map.of(1L,lab,2L,new Lab(2,"다른 환경","최","정보","",List.of()),
                 3L,new Lab(3,"병행 환경","김","정보","",List.of()));

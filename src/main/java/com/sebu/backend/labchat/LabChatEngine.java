@@ -139,10 +139,13 @@ class LabChatEngine {
             }
             matches.add(new Match(lab.laboratoryId(),lab.name(),reason,refs.stream().map(Source::ref).toList()));
         }
-        if(matches.isEmpty()) return empty(pending,Status.INSUFFICIENT_EVIDENCE,"모든 필수 조건을 함께 확인할 수 있는 연구실 자료가 없어요.");
-        var acceptedIds=matches.stream().map(Match::laboratoryId).toList();
-        return new Result(new State(p,acceptedIds),Status.ANSWERED,List.copyOf(matches),List.copyOf(cited),
-                matches.size()==answer.choices().size()?answer.clarification():"");
+        var finalMatches=RequiredEvidence.directFieldMatches(matches,p.requiredCriteria(),labs);
+        if(finalMatches.isEmpty()) return empty(pending,Status.INSUFFICIENT_EVIDENCE,"모든 필수 조건을 함께 확인할 수 있는 연구실 자료가 없어요.");
+        var acceptedIds=finalMatches.stream().map(Match::laboratoryId).toList();
+        var usedRefs=new HashSet<String>();
+        finalMatches.forEach(m->usedRefs.addAll(m.evidenceRefs()));
+        return new Result(new State(p,acceptedIds),Status.ANSWERED,finalMatches,cited.stream().filter(s->usedRefs.contains(s.ref())).toList(),
+                finalMatches.size()==answer.choices().size()?answer.clarification():"");
     }
 
     private static String canonical(String name) {

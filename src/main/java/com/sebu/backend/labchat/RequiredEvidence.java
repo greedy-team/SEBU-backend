@@ -53,10 +53,31 @@ final class RequiredEvidence {
     }
 
     private static boolean namesConcept(String field,String term) {
+        field=LabTopicSearch.normalize(field);
+        term=LabTopicSearch.normalize(term);
         if(term.matches("[a-z0-9 -]+")) {
             return Pattern.compile("(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])").matcher(field).find();
         }
         return field.replaceAll("\\s+","").contains(term.replaceAll("\\s+",""));
+    }
+
+    // When a precise registered term exists, accept field-only alternatives only if the catalogue
+    // itself pairs the alternative spelling with that term (e.g. an English name or abbreviation).
+    static List<Match> directFieldMatches(List<Match> matches,List<Criterion> criteria,
+                                         Map<Long,LabCatalog.Lab> labs) {
+        var retained=new ArrayList<>(matches);
+        for(Criterion criterion:criteria) {
+            if(criterion.kind()!=EvidenceKind.RESEARCH) continue;
+            var named=matches.stream().flatMap(m->labs.get(m.laboratoryId()).fields().stream())
+                    .filter(f->namesConcept(f,criterion.condition())).toList();
+            if(named.isEmpty()) continue;
+            var terms=new ArrayList<String>();
+            terms.add(criterion.condition());
+            criterion.equivalents().stream().filter(t->named.stream().anyMatch(f->namesConcept(f,t))).forEach(terms::add);
+            retained.removeIf(m->!m.evidenceRefs().contains(m.laboratoryId()+"-d")
+                    && labs.get(m.laboratoryId()).fields().stream().noneMatch(f->terms.stream().anyMatch(t->namesConcept(f,t))));
+        }
+        return List.copyOf(retained);
     }
 
     private static boolean eligible(EvidenceKind kind,String source) {
