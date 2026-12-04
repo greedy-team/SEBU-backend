@@ -96,7 +96,7 @@ public final class OperationalLog {
     public static void labChatCall(String stage, String model, String outcome, long started, long input, long output) {
         String safeModel = model != null && model.matches("claude-[a-zA-Z0-9._-]{1,80}") ? model : "unknown";
         emit(Level.INFO, "lab_chat.model.completed", Map.of("stage", code(stage), "model", safeModel,
-                "promptVersion", "lab-chat-v2", "outcome", code(outcome), "durationMs", (System.nanoTime()-started)/1000000,
+                "promptVersion", "lab-chat-v3", "outcome", code(outcome), "durationMs", (System.nanoTime()-started)/1000000,
                 "inputTokens", input, "outputTokens", output), null);
     }
 

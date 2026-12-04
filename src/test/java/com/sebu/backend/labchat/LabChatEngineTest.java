@@ -57,6 +57,16 @@ class LabChatEngineTest {
         setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,"",List.of()));
         assertThat(engine.ask(9,origin,new State(plan,List.of(1L,2L)),"거기랑 비슷한 곳").status()).isEqualTo(Status.CLARIFY);
     }
+    @Test void unavailableFactNeedsNeitherCandidateSearchNorFollowupQuestion() {
+        setup(new Plan(Scope.UNAVAILABLE_FACT,List.of(),"",0,"","",List.of(),false,"",List.of()));
+        var result=engine.ask(9,new Origin(Entry.SEARCH,null,1L),new State(plan,List.of(1L)),"이번 방학에 몇 명을 뽑나요?");
+        assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
+        assertThat(result.clarification()).contains("확인할 수 없어요").doesNotContain("?");
+        assertThat(result.state().lastIds()).containsExactly(1L);
+        assertThat(result.matches()).isEmpty();
+        verifyNoInteractions(search,reviews);
+        verify(claude,never()).call(eq("answer"),any(),any());
+    }
     @Test void partialMatchIsAbsentFromAnswerSourcesAndFollowingTurn() {
         var other=new Lab(2,"일반 영상","김","정보","영상 인식",List.of());
         setup(plan);

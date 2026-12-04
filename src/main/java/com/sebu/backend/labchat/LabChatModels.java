@@ -8,7 +8,7 @@ final class LabChatModels {
     private LabChatModels() {}
 
     enum Entry { SEARCH, NEWS, MYPAGE }
-    enum Scope { TOPIC, SIMILAR, CURRENT, PREVIOUS, ENVIRONMENT, CLARIFY }
+    enum Scope { TOPIC, SIMILAR, CURRENT, PREVIOUS, ENVIRONMENT, CLARIFY, UNAVAILABLE_FACT }
     enum Status { ANSWERED, CLARIFY, INSUFFICIENT_EVIDENCE }
     record Message(Entry entry, @Positive Long articleId, @Positive Long laboratoryId,
                    UUID sessionId, @Positive Integer expectedTurn, @NotNull UUID messageId,

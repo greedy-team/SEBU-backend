@@ -21,7 +21,8 @@
         "CURRENT",
         "PREVIOUS",
         "ENVIRONMENT",
-        "CLARIFY"
+        "CLARIFY",
+        "UNAVAILABLE_FACT"
       ]
     },
     "terms": {

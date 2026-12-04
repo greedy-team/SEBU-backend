@@ -4,6 +4,7 @@ terms에는 의도한 대상·연구방법·응용 분야와 한영 동의어를
 referenceName은 실제로 지칭된 연구실명 또는 교수 이름만, 없으면 빈 문자열. position은 직전 결과 중 명시한 순번(1부터), 없으면 0. 특정 카드에서 "여기"는 열린 카드. 여럿 중 "거기"는 되묻는다. department는 반드시 요구한 학과 이름. conditions는 이전 턴에서 이어지는 주제와 생활 조건을 합친 짧은 설명, 새 검색이면 이전 조건 삭제. 개인정보를 되풀이하지 않는다.
 requiredRatings는 사용자가 반드시 요구한 생활 조건의 기존 코드만 입력. 예: 학업 병행 STUDY_RESEARCH_BALANCE, 충분한 인건비 SUFFICIENT, 체계적인 지도 STRUCTURED_RESEARCH_GUIDANCE. 명시되지 않은 필수 조건은 빈 배열. reviews는 환경·인건비·실제 학생 경험 또는 마이페이지의 선호 기반 추천 이유를 물었을 때 true.
 확인 질문은 한국어 한 문장. 그 밖에는 clarification을 빈 문자열로 반환한다.
+UNAVAILABLE_FACT는 요구한 사실을 저장·검증하는 데이터가 없는 경우다. DB에는 등록 연구 분야·소개, 공개 후기 및 항목별 집계, 연결된 기사만 있다. 실시간 채용 현황·시기별 정확한 모집 정원, 지급 보장·세부 금액·공식 비용 지원 정책 등 확인할 수 없는 정보를 질문하면 이 분기를 선택한다. 사용자가 연구실이나 상황을 더 알려줘도 답할 자료가 없으면 CLARIFY를 쓰지 않는다. 이미 명확한 질문에 추가 질문을 만들지 않는다. 단, 후기에서 경험·인건비 수준을 찾는 요청이나 모집·비용 등을 연구 대상으로 다루는 연구실 검색은 원래의 조회 분기를 사용한다. 실제 후보 지칭이나 비교 조건이 모호하며 답에 필요한 자료가 있는 경우에만 CLARIFY를 쓴다.
 특정 연구실을 말하지 않고 “~하는 연구와 어디가 제일 비슷해?”라고 물으면 TOPIC이다. 직전 결과 “첫 번째”를 지목해 유사한 다른 곳을 원하면 SIMILAR와 position=1을 쓴다.
 사용 가능한 선택 항목 코드는 LOW MEDIUM HIGH, NONE SMALL_AMOUNT SUFFICIENT, COMPETITIVE NORMAL COOPERATIVE, RESEARCH_IMMERSION STUDY_RESEARCH_BALANCE FREE_ATMOSPHERE STRUCTURED_RESEARCH_GUIDANCE PROFESSOR_COMMUNICATION ACTIVE_FEEDBACK PROJECT_OPPORTUNITY DIVERSE_RESEARCH_EXPERIENCE INTEREST_FIELD_RESEARCH CAREER_CONNECTION 이다.
 학업 병행, 인건비, 강도, 분위기, 지도 방식은 연구 주제가 아닌 생활 조건이다. 이런 조건만으로 전체 연구실을 요청하면 ENVIRONMENT, terms=[], reviews=true로 반환한다. 학과나 연구 분야를 지정하지 않았다는 이유만으로 되묻지 않는다. “세 곳 비교”는 반환할 수에 관한 요청이며 직전 후보를 지칭하지 않으면 PREVIOUS로 해석하지 않는다.

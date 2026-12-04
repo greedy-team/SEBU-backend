@@ -48,6 +48,8 @@ class LabChatEngine {
         if(p.requiredCriteria()==null || p.requiredCriteria().size()>12 || p.requiredCriteria().stream()
                 .anyMatch(c->c==null || c.kind()==null || c.condition()==null || c.condition().isBlank())) throw ChatFailure.invalid();
         State pending=new State(p,previous.lastIds());
+        if(p.scope()==Scope.UNAVAILABLE_FACT)
+            return empty(pending,Status.INSUFFICIENT_EVIDENCE,"요청한 정보는 현재 등록된 연구실 자료로 확인할 수 없어요.");
         if(p.scope()==Scope.TOPIC && p.requiredCriteria().stream().noneMatch(c->c.kind()==EvidenceKind.RESEARCH))
             return empty(pending,Status.INSUFFICIENT_EVIDENCE,"요청한 연구 조건을 확인할 수 없어요.");
         if(p.scope()==Scope.CLARIFY) return empty(pending,Status.CLARIFY,p.clarification());
