@@ -16,9 +16,10 @@ class LabChatEngineTest {
     final LabChatEngine engine=new LabChatEngine(db,search,reviews,claude,false,true);
     final Origin origin=new Origin(Entry.SEARCH,null,null);
     final Lab lab=new Lab(1,"영상","박","정보","보행자 인식",List.of());
-    final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"");
+    final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식")));
     void setup(Plan p) {
         when(db.current()).thenReturn(Map.of(1L,lab));
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
         when(claude.call(eq("plan"),any(),eq(Plan.class))).thenReturn(p);
         when(search.search(any(),any(),any(),any())).thenReturn(List.of(lab));
     }
@@ -42,7 +43,7 @@ class LabChatEngineTest {
         }
     }
     @Test void mandatoryReviewConditionAbsentAbstainsBeforeAnswerCall() {
-        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,""));
+        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식"))));
         assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         verify(claude,never()).call(eq("answer"),any(),any());
     }
@@ -53,14 +54,37 @@ class LabChatEngineTest {
                 .hasFieldOrPropertyWithValue("code","CHAT_INVALID_ANSWER");
     }
     @Test void ambiguousReferenceAsksForClarification() {
-        setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,""));
+        setup(new Plan(Scope.SIMILAR,List.of(),"",0,"","",List.of(),false,"",List.of()));
         assertThat(engine.ask(9,origin,new State(plan,List.of(1L,2L)),"거기랑 비슷한 곳").status()).isEqualTo(Status.CLARIFY);
+    }
+    @Test void partialMatchIsAbsentFromAnswerSourcesAndFollowingTurn() {
+        var other=new Lab(2,"일반 영상","김","정보","영상 인식",List.of());
+        setup(plan);
+        when(db.current()).thenReturn(Map.of(1L,lab,2L,other));
+        when(search.search(any(),any(),any(),any())).thenReturn(List.of(lab,other));
+        when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,List.of(
+                new Choice(2,"영상",List.of("2-d")),new Choice(1,"보행자",List.of("1-d"))),"두 곳을 비교하세요."));
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(
+                new Proof(2,0,"1-d","보행자 인식"),new Proof(2,0,"2-d","없는 문구"),new Proof(1,0,"1-d","보행자 인식"))));
+        var result=engine.ask(9,origin,State.empty(),"보행자 인식");
+        assertThat(result.state().lastIds()).containsExactly(1L);
+        assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(1L);
+        assertThat(result.sources()).extracting(Source::laboratoryId).containsOnly(1L);
+        assertThat(result.clarification()).isEmpty();
+    }
+    @Test void missingOneOfTwoCriteriaAbstains() {
+        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(
+                new Criterion(EvidenceKind.RESEARCH,"보행자 인식"),new Criterion(EvidenceKind.RESEARCH,"야간 촬영"))));
+        decide(1,"1-d");
+        var result=engine.ask(9,origin,State.empty(),"야간 촬영과 보행자 인식이 모두 필요해");
+        assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
+        assertThat(result.matches()).isEmpty();
     }
     @Test void environmentQueryReturnsThreeCitedLabsWithoutResearchTopicOrDepartment() {
         var labs=Map.of(1L,lab,2L,new Lab(2,"다른 환경","최","정보","",List.of()),
                 3L,new Lab(3,"병행 환경","김","정보","",List.of()));
         var p=new Plan(Scope.ENVIRONMENT,List.of(),"",0,"","학업·연구 병행",
-                List.of("STUDY_RESEARCH_BALANCE"),true,"");
+                List.of("STUDY_RESEARCH_BALANCE"),true,"",List.of());
         setup(p);
         when(db.current()).thenReturn(labs);
         when(reviews.candidates(9,true)).thenReturn(List.of(1L,2L,3L));
@@ -77,7 +101,7 @@ class LabChatEngineTest {
     }
     @Test void similarCanCiteBothLabsAndRechecksTheReferenceIfItChanges() {
         var anchor=new Lab(2,"기준","최","정보","주행 영상",List.of("영상 분석"));
-        setup(new Plan(Scope.SIMILAR,List.of("보행자"),"",1,"","",List.of(),false,""));
+        setup(new Plan(Scope.SIMILAR,List.of("보행자"),"",1,"","",List.of(),false,"",List.of()));
         when(db.current()).thenReturn(Map.of(1L,lab,2L,anchor));
         when(claude.call(eq("answer"),any(),eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
                 List.of(new Choice(1,"영상 인식을 다룹니다.",List.of("1-d","2-f"))),""));
@@ -85,6 +109,7 @@ class LabChatEngineTest {
         assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(1L);
         engine.verify(origin,result);
         when(db.current()).thenReturn(Map.of(1L,lab));
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
         assertThatThrownBy(()->engine.verify(origin,result)).hasFieldOrPropertyWithValue("code","CHAT_CHANGED");
     }
     @Test void newsMustHavePublicArticleFieldForThisLab() {

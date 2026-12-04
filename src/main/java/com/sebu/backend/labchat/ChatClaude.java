@@ -24,7 +24,7 @@ class ChatClaude {
     ChatClaude(ObjectMapper json,@Value("${app.news.anthropic-api-key:}") String key,
                @Value("${app.news.anthropic-model:}") String model) throws IOException {
         this.json=json;this.key=key;this.model=model;
-        contracts=Map.of("plan",contract("plan"),"answer",contract("answer"));
+        contracts=Map.of("plan",contract("plan"),"answer",contract("answer"),"audit",contract("audit"));
     }
     private Contract contract(String stage) throws IOException {
         String base="labchat/"+stage;

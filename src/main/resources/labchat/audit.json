@@ -1,0 +1,16 @@
+{
+  "type":"object",
+  "properties":{"proofs":{"type":"array","items":{
+    "type":"object",
+    "properties":{
+      "laboratoryId":{"type":"integer"},
+      "criterionIndex":{"type":"integer"},
+      "ref":{"type":"string"},
+      "quote":{"type":"string"}
+    },
+    "required":["laboratoryId","criterionIndex","ref","quote"],
+    "additionalProperties":false
+  }}},
+  "required":["proofs"],
+  "additionalProperties":false
+}

@@ -14,9 +14,13 @@ final class LabChatModels {
                    UUID sessionId, @Positive Integer expectedTurn, @NotNull UUID messageId,
                    @NotBlank @Size(max=500) String question) {}
     record Origin(Entry entry, Long articleId, Long laboratoryId) {}
+    enum EvidenceKind { RESEARCH, REVIEW }
+    record Criterion(EvidenceKind kind, String condition) {}
+    record Proof(long laboratoryId, int criterionIndex, String ref, String quote) {}
+    record EvidenceAudit(List<Proof> proofs) {}
     record Plan(Scope scope, List<String> terms, String referenceName, int position,
                 String department, String conditions, List<String> requiredRatings, boolean reviews,
-                String clarification) {}
+                String clarification, List<Criterion> requiredCriteria) {}
     record Source(String ref, String kind, long laboratoryId, String excerpt) {}
     record Match(long laboratoryId, String name, String reason, List<String> evidenceRefs) {}
     record Response(UUID sessionId, int turn, Status status, String answer, List<Match> matches,
