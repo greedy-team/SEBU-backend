@@ -46,7 +46,9 @@ class LabChatEngine {
         if(p==null || p.scope()==null || p.terms()==null || p.requiredRatings()==null || p.conditions()==null
                 || p.referenceName()==null || p.department()==null || p.terms().size()>24) throw ChatFailure.invalid();
         if(p.requiredCriteria()==null || p.requiredCriteria().size()>12 || p.requiredCriteria().stream()
-                .anyMatch(c->c==null || c.kind()==null || c.condition()==null || c.condition().isBlank())) throw ChatFailure.invalid();
+                .anyMatch(c->c==null || c.kind()==null || c.condition()==null || c.condition().isBlank()
+                        || c.equivalents()==null || c.equivalents().size()>12
+                        || c.equivalents().stream().anyMatch(s->s==null || s.isBlank()))) throw ChatFailure.invalid();
         State pending=new State(p,previous.lastIds());
         if(p.scope()==Scope.UNAVAILABLE_FACT)
             return empty(pending,Status.INSUFFICIENT_EVIDENCE,"요청한 정보는 현재 등록된 연구실 자료로 확인할 수 없어요.");

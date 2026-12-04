@@ -15,7 +15,7 @@ final class LabChatModels {
                    @NotBlank @Size(max=500) String question) {}
     record Origin(Entry entry, Long articleId, Long laboratoryId) {}
     enum EvidenceKind { RESEARCH, REVIEW }
-    record Criterion(EvidenceKind kind, String condition) {}
+    record Criterion(EvidenceKind kind, String condition, List<String> equivalents) {}
     record Proof(long laboratoryId, int criterionIndex, String ref, String quote) {}
     record EvidenceAudit(List<Proof> proofs) {}
     record Plan(Scope scope, List<String> terms, String referenceName, int position,

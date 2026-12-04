@@ -7,9 +7,10 @@
         "type": "object",
         "properties": {
           "kind": {"type":"string","enum":["RESEARCH","REVIEW"]},
-          "condition": {"type":"string"}
+          "condition": {"type":"string"},
+          "equivalents": {"type":"array","items":{"type":"string"}}
         },
-        "required":["kind","condition"],
+        "required":["kind","condition","equivalents"],
         "additionalProperties":false
       }
     },

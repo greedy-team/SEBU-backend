@@ -16,7 +16,7 @@ class LabChatEngineTest {
     final LabChatEngine engine=new LabChatEngine(db,search,reviews,claude,false,true);
     final Origin origin=new Origin(Entry.SEARCH,null,null);
     final Lab lab=new Lab(1,"영상","박","정보","보행자 인식",List.of());
-    final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식")));
+    final Plan plan=new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식",List.of())));
     void setup(Plan p) {
         when(db.current()).thenReturn(Map.of(1L,lab));
         when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(new Proof(1,0,"1-d","보행자 인식"))));
@@ -43,7 +43,7 @@ class LabChatEngineTest {
         }
     }
     @Test void mandatoryReviewConditionAbsentAbstainsBeforeAnswerCall() {
-        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식"))));
+        setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","학업 병행 필수",List.of("STUDY_RESEARCH_BALANCE"),true,"",List.of(new Criterion(EvidenceKind.RESEARCH,"보행자 인식",List.of()))));
         assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         verify(claude,never()).call(eq("answer"),any(),any());
     }
@@ -82,9 +82,18 @@ class LabChatEngineTest {
         assertThat(result.sources()).extracting(Source::laboratoryId).containsOnly(1L);
         assertThat(result.clarification()).isEmpty();
     }
+    @Test void fieldListNeedsOneDirectConceptOrItsEquivalent() {
+        var condition=new Criterion(EvidenceKind.RESEARCH,"공급망 관리",List.of("supply chain management"));
+        var broad=new Source("1-f","RESEARCH_FIELD",1,"구매 관리, 공급망 위험");
+        var exact=new Source("2-f","RESEARCH_FIELD",2,"supply chain management");
+        when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(List.of(
+                new Proof(1,0,"1-f",broad.excerpt()),new Proof(2,0,"2-f",exact.excerpt()))));
+        assertThat(RequiredEvidence.verify(claude,List.of(condition),Map.of(1L,List.of(broad),2L,List.of(exact))))
+                .containsOnlyKeys(2L);
+    }
     @Test void missingOneOfTwoCriteriaAbstains() {
         setup(new Plan(Scope.TOPIC,List.of("보행자"),"",0,"","",List.of(),false,"",List.of(
-                new Criterion(EvidenceKind.RESEARCH,"보행자 인식"),new Criterion(EvidenceKind.RESEARCH,"야간 촬영"))));
+                new Criterion(EvidenceKind.RESEARCH,"보행자 인식",List.of()),new Criterion(EvidenceKind.RESEARCH,"야간 촬영",List.of()))));
         decide(1,"1-d");
         var result=engine.ask(9,origin,State.empty(),"야간 촬영과 보행자 인식이 모두 필요해");
         assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
