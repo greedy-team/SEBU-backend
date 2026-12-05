@@ -67,9 +67,12 @@ final class RequiredEvidence {
 
     private static boolean directlyNamesField(Criterion criterion,Source source,String quote,List<String> fields) {
         if(!source.kind().equals("RESEARCH_FIELD")) return true;
-        // A verified full label can express the concept in terminology absent from the generated query.
-        // In either path, the entire quote must come from one stored field.
-        if(fields.stream().noneMatch(field->field.contains(quote.strip()))) return false;
+        // A list citation only proves the criterion if one complete registered label proves it alone.
+        if(fields.stream().noneMatch(field->field.contains(quote.strip()))) {
+            var labels = Arrays.asList(quote.strip().split(", ", -1));
+            return labels.size() > 1 && Collections.indexOfSubList(fields, labels) >= 0
+                    && labels.stream().anyMatch(label -> sameField(LabTopicSearch.normalize(criterion.condition()), label));
+        }
         if(fields.contains(quote.strip())) return true;
         var excerpt=LabTopicSearch.normalize(quote);
         return Stream.concat(Stream.of(criterion.condition()),criterion.equivalents().stream())

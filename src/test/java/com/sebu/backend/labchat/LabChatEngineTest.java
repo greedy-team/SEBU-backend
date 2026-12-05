@@ -155,6 +155,21 @@ class LabChatEngineTest {
         assertThat(result.matches()).isEmpty();
     }
 
+    @Test void groupedQuoteCanProveOneExactStoredFieldButCannotCombineFragments() {
+        var fields = List.of("ETF", "자산가격결정", "투자자심리", "행동재무");
+        var fieldSource = new Source("480-f", "RESEARCH_FIELD", 480L, String.join(", ", fields));
+        String groupedQuote = "투자자심리, 행동재무";
+        for (String condition : List.of("행동재무", "투자자 심리", "투자자 행동재무")) {
+            var criterion = new Criterion(EvidenceKind.RESEARCH, condition, List.of());
+            var fieldPlan = new Plan(Scope.TOPIC, List.of(condition), "", 0, "", "", List.of(), false, "", List.of(criterion));
+            when(claude.call(eq("audit"), any(), eq(EvidenceAudit.class))).thenReturn(
+                    completeAudit(List.of(new Proof(480, 0, "480-f", groupedQuote))));
+            var result = RequiredEvidence.verify(claude, condition, fieldPlan, "", Map.of(480L, List.of(fieldSource)),
+                    Map.of(480L, fields));
+            assertThat(result.containsKey(480L)).isEqualTo(!condition.equals("투자자 행동재무"));
+        }
+    }
+
     @Test void blankAuditEntriesDoNotDiscardTwoProvenFields() {
         assertTwoFieldAudit(320L, "건축 정보 모델링 (BIM)", "디지털 건축도면", List.of(""), Status.ANSWERED);
         assertTwoFieldAudit(480L, "행동재무", "투자자심리", List.of("  "), Status.ANSWERED);
