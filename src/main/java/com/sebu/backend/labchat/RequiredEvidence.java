@@ -37,7 +37,10 @@ final class RequiredEvidence {
                 "registeredFields",registeredFields,"requiredRatings",plan.requiredRatings(),
                 "department",plan.department(),"explicitRegisteredField",explicitField),EvidenceAudit.class);
         if(audit==null || audit.proofs()==null || audit.uncoveredMandatoryConditions()==null) throw ChatFailure.invalid();
-        if(!audit.uncoveredMandatoryConditions().isEmpty()) return Map.of();
+        for (String missing : audit.uncoveredMandatoryConditions()) {
+            if (missing == null) throw ChatFailure.invalid();
+            if (!missing.isBlank()) return Map.of();
+        }
         Map<Long,Map<Integer,Source>> supported=new LinkedHashMap<>();
         for(Proof proof:audit.proofs()) {
             if(proof==null || proof.criterionIndex()<0 || proof.criterionIndex()>=criteria.size()

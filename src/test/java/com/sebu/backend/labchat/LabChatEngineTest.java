@@ -154,6 +154,31 @@ class LabChatEngineTest {
         assertThat(result.status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         assertThat(result.matches()).isEmpty();
     }
+
+    @Test void blankAuditEntriesDoNotDiscardTwoProvenFields() {
+        assertTwoFieldAudit(320L, "건축 정보 모델링 (BIM)", "디지털 건축도면", List.of(""), Status.ANSWERED);
+        assertTwoFieldAudit(480L, "행동재무", "투자자심리", List.of("  "), Status.ANSWERED);
+    }
+
+    @Test void nonblankMissingConditionStillBlocksEvenWithTwoProvenFields() {
+        assertTwoFieldAudit(480L, "행동재무", "투자자심리", List.of("", "지도 피드백"), Status.INSUFFICIENT_EVIDENCE);
+    }
+
+    private void assertTwoFieldAudit(long id, String first, String second, List<String> missing, Status expected) {
+        var target = new Lab(id, "연구실", "교수", "학과", "", List.of(first, second));
+        var criteria = List.of(new Criterion(EvidenceKind.RESEARCH, first, List.of()),
+                new Criterion(EvidenceKind.RESEARCH, second, List.of()));
+        setup(new Plan(Scope.TOPIC, List.of(first, second), "", 0, "", "", List.of(), false, "", criteria));
+        when(db.current()).thenReturn(Map.of(id, target));
+        when(search.search(any(), any(), any(), any())).thenReturn(List.of(target));
+        String ref = id + "-f";
+        decide(id, ref);
+        when(claude.call(eq("audit"), any(), eq(EvidenceAudit.class))).thenReturn(new EvidenceAudit(
+                List.of(new Proof(id, 0, ref, first), new Proof(id, 1, ref, second)), missing));
+        var result = engine.ask(9, origin, State.empty(), first + "과 " + second + "를 모두 명시한 연구실");
+        assertThat(result.status()).isEqualTo(expected);
+        assertThat(result.state().lastIds()).isEqualTo(expected == Status.ANSWERED ? List.of(id) : List.of());
+    }
     @Test void broaderPlannerSynonymCannotCompeteWithExplicitCatalogTerm() {
         var labs=Map.of(1L,new Lab(1,"A","A","A","",List.of("소음 제어 (noise control)")),
                 2L,new Lab(2,"B","B","B","",List.of("음향학")),
