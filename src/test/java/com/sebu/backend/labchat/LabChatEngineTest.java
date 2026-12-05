@@ -101,6 +101,51 @@ class LabChatEngineTest {
         assertThat(engine.ask(9,origin,State.empty(),"학업 병행 필수").status()).isEqualTo(Status.INSUFFICIENT_EVIDENCE);
         verify(claude,never()).call(eq("answer"),any(),any());
     }
+    @Test void mriRestorationRejectsAnAuditedRetinaCardAndKeepsTheMriCard() {
+        String question = "MRI 영상 복원을 연구하는 연구실을 추천해 줘.";
+        var retina = new Lab(71001, "망막 영상 AI 연구실", "김", "전산",
+                "망막 사진에서 당뇨성 망막병증 징후를 분류하는 딥러닝을 연구한다.", List.of("의료 영상 기반 딥러닝"));
+        var mri = new Lab(71002, "MRI 복원 연구실", "박", "전산",
+                "잡음이 섞인 MRI 영상을 딥러닝으로 복원한다.", List.of("딥러닝"));
+        var criterion = new Criterion(EvidenceKind.RESEARCH, "MRI 영상 복원", List.of("MRI reconstruction"));
+        setup(new Plan(Scope.TOPIC, List.of("MRI", "의료 영상"), "", 0, "", "", List.of(),
+                false, "", List.of(criterion)));
+        when(db.current()).thenReturn(Map.of(retina.id(), retina, mri.id(), mri));
+        when(search.search(any(), any(), any(), any())).thenReturn(List.of(mri, retina));
+        when(claude.call(eq("answer"), any(), eq(Decision.class))).thenReturn(new Decision(Status.ANSWERED,
+                List.of(new Choice(mri.id(), "MRI 영상을 복원합니다.", List.of("71002-d")),
+                        new Choice(retina.id(), "영상 분석을 연구합니다.", List.of("71001-d", "71001-f"))), ""));
+        when(claude.call(eq("audit"), any(), eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(
+                new Proof(mri.id(), 0, "71002-d", mri.description()),
+                new Proof(retina.id(), 0, "71001-f", retina.fields().getFirst()),
+                new Proof(retina.id(), 0, "71001-d", retina.description()))));
+        var result = engine.ask(9, origin, State.empty(), question);
+        assertThat(result.matches()).extracting(Match::laboratoryId).containsExactly(mri.id());
+        assertThat(result.sources()).extracting(Source::laboratoryId).containsOnly(mri.id());
+        assertThat(result.state().lastIds()).containsExactly(mri.id());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "MRI 영상 복원, 자기공명영상의 재구성을 연구한다., true",
+            "MRI 영상 복원, Reconstruction of magnetic resonance images, true",
+            "MRI 영상 복원, MRI 영상을 분류한다., false",
+            "MRI 영상 복원, 망막 영상을 복원한다., false",
+            "MRI 영상 복원, MRI 영상을 분류한다. 다른 연구에서는 망막 영상을 복원한다., false",
+            "의료 영상 분류, 망막 영상을 분류한다., true",
+            "MRI 복원 또는 망막 분류, 망막 영상을 분류한다., true"
+    })
+    void checksBothPartsOfTheTaskWithoutNarrowingOtherRequests(String condition, String quote, boolean expected) {
+        var criterion = new Criterion(EvidenceKind.RESEARCH, condition, List.of());
+        var plan = new Plan(Scope.TOPIC, List.of(), "", 0, "", "", List.of(), false, "", List.of(criterion));
+        var source = new Source("1-d", "LAB_DESCRIPTION", 1L, quote);
+        when(claude.call(eq("audit"), any(), eq(EvidenceAudit.class))).thenReturn(
+                completeAudit(List.of(new Proof(1L, 0, "1-d", quote))));
+        var verified = RequiredEvidence.verify(claude, condition, plan, "", Map.of(1L, List.of(source)),
+                Map.of(), List.of());
+        assertThat(verified.containsKey(1L)).isEqualTo(expected);
+    }
+
     @Test void fieldsOnlyReasonsUseExactRegisteredLabelsAndDropInventedMedicalGoals() {
         assertThat(LabChatEngine.registeredFieldReason(List.of("영상 분석","의료 영상"),List.of("의료 영상"),"없는 질병 진단",null))
                 .contains("‘의료 영상’").doesNotContain("진단");
@@ -143,7 +188,7 @@ class LabChatEngineTest {
         when(claude.call(eq("audit"),any(),eq(EvidenceAudit.class))).thenReturn(completeAudit(List.of(
                 new Proof(1,0,"1-f",broad.excerpt()),new Proof(2,0,"2-f",exact.excerpt()))));
         assertThat(RequiredEvidence.verify(claude,"공급망 관리",new Plan(Scope.TOPIC,List.of(),"",0,"","",List.of(),false,"",List.of(condition)),"",Map.of(1L,List.of(broad),2L,List.of(exact)),
-                Map.of(1L,List.of("구매 관리","공급망 위험"),2L,List.of("supply chain management"))))
+                Map.of(1L,List.of("구매 관리","공급망 위험"),2L,List.of("supply chain management")), List.of()))
                 .containsOnlyKeys(2L);
     }
     @Test void missingOneOfTwoCriteriaAbstains() {
@@ -165,7 +210,7 @@ class LabChatEngineTest {
             when(claude.call(eq("audit"), any(), eq(EvidenceAudit.class))).thenReturn(
                     completeAudit(List.of(new Proof(480, 0, "480-f", groupedQuote))));
             var result = RequiredEvidence.verify(claude, condition, fieldPlan, "", Map.of(480L, List.of(fieldSource)),
-                    Map.of(480L, fields));
+                    Map.of(480L, fields), List.of());
             assertThat(result.containsKey(480L)).isEqualTo(!condition.equals("투자자 행동재무"));
         }
     }

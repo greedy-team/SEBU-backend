@@ -114,7 +114,7 @@ class LabChatEngine {
             proposed.put(candidate.laboratoryId(),candidate.sources());
             registeredFields.put(candidate.laboratoryId(),candidate.registeredFields());
         }
-        var verified=RequiredEvidence.verify(claude,question,p,explicitField,proposed,registeredFields);
+        var verified=RequiredEvidence.verify(claude,question,p,explicitField,proposed,registeredFields,answer.choices());
         var matches=new ArrayList<Match>();
         var cited=new LinkedHashSet<Source>();
         var ids=new LinkedHashSet<Long>();

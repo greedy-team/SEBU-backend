@@ -9,6 +9,12 @@ import static com.sebu.backend.labchat.LabChatModels.*;
 final class RequiredEvidence {
     private RequiredEvidence() {}
 
+    private static final Pattern MRI = Pattern.compile(
+            "(?<![a-z0-9])(?:mri|mr[ -]+imag(?:e|es|ing)|magnetic[ -]+resonance)(?![a-z0-9])|자기\\s*공명");
+    private static final Pattern RECONSTRUCTION = Pattern.compile(
+            "복원|재구성|재건|(?<![a-z])(?:reconstruct(?:ion|ions|ed|ing|s)?|restor(?:ation|e|ed|ing))(?![a-z])");
+    private static final Pattern ALTERNATIVE = Pattern.compile("또는|혹은|이거나|하거나|중 하나|(?<![a-z])or(?![a-z])");
+
     // Only an affirmative registration clause naming an entire catalogue label is
     // resolved here. Other phrasing goes through the independent question audit.
     private static final Pattern REGISTERED_AND = Pattern.compile(
@@ -29,13 +35,15 @@ final class RequiredEvidence {
     }
 
     static Map<Long,List<Source>> verify(ChatClaude claude, String question, Plan plan, String explicitField,
-                                         Map<Long,List<Source>> candidates, Map<Long,List<String>> registeredFields) {
+                                         Map<Long,List<Source>> candidates, Map<Long,List<String>> registeredFields,
+                                         List<Choice> proposedChoices) {
         var criteria = plan.requiredCriteria();
         // Proposed retrieval synonyms can be broader than the student's requirement.
         var checks=criteria.stream().map(c->Map.of("kind",c.kind().name(),"condition",c.condition())).toList();
         var audit=claude.call("audit",Map.of("question",question,"criteria",checks,"candidates",candidates,
                 "registeredFields",registeredFields,"requiredRatings",plan.requiredRatings(),
-                "department",plan.department(),"explicitRegisteredField",explicitField),EvidenceAudit.class);
+                "department",plan.department(),"explicitRegisteredField",explicitField,
+                "proposedChoices",proposedChoices),EvidenceAudit.class);
         if(audit==null || audit.proofs()==null || audit.uncoveredMandatoryConditions()==null) throw ChatFailure.invalid();
         for (String missing : audit.uncoveredMandatoryConditions()) {
             if (missing == null) throw ChatFailure.invalid();
@@ -50,6 +58,7 @@ final class RequiredEvidence {
                 if(source.laboratoryId()==proof.laboratoryId() && source.ref().equals(proof.ref())
                         && eligible(criteria.get(proof.criterionIndex()).kind(),source.kind())
                         && source.excerpt().contains(proof.quote().strip())
+                        && supportsResearchTask(criteria.get(proof.criterionIndex()), proof.quote())
                         && directlyNamesField(criteria.get(proof.criterionIndex()),source,proof.quote(),
                                 registeredFields.getOrDefault(source.laboratoryId(),List.of()))) {
                     supported.computeIfAbsent(source.laboratoryId(),key->new TreeMap<>())
@@ -63,6 +72,20 @@ final class RequiredEvidence {
             if(byCriterion.size()==criteria.size()) verified.put(id,byCriterion.values().stream().distinct().toList());
         });
         return verified;
+    }
+
+    // An authentic quote about a neighbouring imaging task can still be a false proof.
+    // Treat modality + task as necessary evidence, in addition to the semantic audit.
+    private static boolean supportsResearchTask(Criterion criterion, String quote) {
+        if (criterion.kind() != EvidenceKind.RESEARCH) return true;
+        String condition = LabTopicSearch.normalize(criterion.condition());
+        if (!mentionsMriReconstruction(condition) || ALTERNATIVE.matcher(condition).find()) return true;
+        return Arrays.stream(LabTopicSearch.normalize(quote).split("[.!?;。\\n]+"))
+                .anyMatch(RequiredEvidence::mentionsMriReconstruction);
+    }
+
+    private static boolean mentionsMriReconstruction(String text) {
+        return MRI.matcher(text).find() && RECONSTRUCTION.matcher(text).find();
     }
 
     private static boolean directlyNamesField(Criterion criterion,Source source,String quote,List<String> fields) {
