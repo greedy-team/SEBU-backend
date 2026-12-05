@@ -14,3 +14,7 @@
 1. 기준 버전과 수정 버전을 별도 경로에서 각각 Gradle `classes`로 빌드한다. Java 21에서 같은 평가 도구를 각 버전의 main 클래스와 runtimeClasspath로 컴파일한다. 클래스 이름 앞에는 `com.sebu.backend.labchat.`을 붙인다. `HoldoutRetrieval`은 기준 커밋에 분야 집중 메서드가 없으면 기존의 기준 카드 전체를 그대로 전달한다.
 2. 각 버전의 main 리소스와 라이브러리를 클래스패스에 포함한다. 검색은 루프백 E5 워커(18081), 실제 Claude 호출은 루프백 QA MySQL(13306)과 기존 로컬 프로필 환경 파일을 사용한다. 결과 파일명에 버전을 구분하고 환경 파일은 보관함에 복사하지 않는다.
 3. 2026-12-04 실행의 공개 스냅샷과 기존 문항은 프로젝트 작업 폴더의 `output/sebu-v2-independent-30`, 기존 30개 모델 응답 완료본은 `output/sebu-v2-required-30/final`에 있다. 정확한 입력 SHA-256과 문항별 결과는 보관함의 `assets/sebu-v2/evaluation/lab-chat-holdout-v2-results.json`에서 확인한다. 카탈로그가 달라지면 같은 실험으로 합산하지 않는다.
+
+### 11·12·23번 최종 검수 재현
+
+고정 30문항 JSON에서 ID 11, 12, 23만 배열로 추린 파일을 세 번째 인수로 사용한다. 다섯 번째 인수에 SEBU Brain의 `assets/sebu-v2/evaluation/lab-chat-final-audit-replay-3.json`을 주면 해당 ID의 plan·answer·audit 응답을 재생한다. 로컬 QA DB와 검색·최종 검수·응답 직전 재확인은 그대로 실행하며, 기록이 없는 모델 단계에 도달하면 오류로 중단한다. 실제 모델을 새로 호출하는 비교 실행에서는 다섯 번째 인수를 생략한다. 기준 구현에서도 동일한 평가 도구를 사용한다.

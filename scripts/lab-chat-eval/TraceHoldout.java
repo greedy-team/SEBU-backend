@@ -1,6 +1,7 @@
 package com.sebu.backend.labchat;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sebu.backend.global.ai.StructuredLlm;
 import com.sebu.backend.mypage.recommendation.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,17 +42,33 @@ public class TraceHoldout {
         var llm=new StructuredLlm(env.getProperty("SEBU_LLM_PROVIDER","openai"),
                 env.getProperty("OPENAI_API_KEY",""),env.getProperty("OPENAI_MODEL","gpt-5.4-mini-2026-03-17"),
                 env.getProperty("ANTHROPIC_API_KEY",""),env.getProperty("ANTHROPIC_MODEL",""));
-        if (!llm.configured()) throw new IllegalArgumentException("Set the selected provider's API key and model in the local environment file");
+        boolean replay = args.length == 5;
+        Map<Integer,JsonNode> recorded = new HashMap<>();
+        if (replay) {
+            for (var row : json.readTree(Path.of(args[4]).toFile())) {
+                if (!row.path("id").canConvertToInt() || recorded.put(row.get("id").intValue(), row) != null)
+                    throw new IllegalArgumentException("Missing or duplicate replay question ID");
+            }
+        } else if (!llm.configured()) throw new IllegalArgumentException("Set the selected provider's API key and model in the local environment file");
         var results=new ArrayList<Map<String,Object>>();
         for (var q:json.readTree(Path.of(args[2]).toFile())) {
             var trace=new LinkedHashMap<String,Object>();
             trace.put("id",q.get("id").intValue());
             trace.put("provider",env.getProperty("SEBU_LLM_PROVIDER","openai"));
             trace.put("model",llm.model());
+            if (replay) trace.put("replayed", true);
             var claude=new ChatClaude(json,llm) {
                 @Override <T> T call(String stage,Object input,Class<T> type) {
                     trace.put("lastModelStage",stage);
-                    T result=super.call(stage,input,type);
+                    T result;
+                    if (replay) {
+                        var row = recorded.get(q.get("id").intValue());
+                        if (row == null || !row.hasNonNull(stage))
+                            throw new IllegalArgumentException("Missing recorded " + stage + " for question " + q.get("id"));
+                        result = json.convertValue(row.get(stage), type);
+                    } else {
+                        result = super.call(stage,input,type);
+                    }
                     if (result instanceof Plan p) trace.put("plan",p);
                     if (result instanceof Decision d) {
                         trace.put("decision",d.status());
@@ -59,6 +76,9 @@ public class TraceHoldout {
                     }
                     if (result instanceof EvidenceAudit audit) trace.put("proofReferences",audit.proofs().stream()
                             .map(v->List.of(v.laboratoryId(),v.criterionIndex(),v.ref())).toList());
+                    if (result instanceof EvidenceAudit audit)
+                        trace.put("blankMissingEntries", audit.uncoveredMandatoryConditions().stream()
+                                .filter(Objects::nonNull).filter(String::isBlank).count());
                     return result;
                 }
             };
